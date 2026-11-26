@@ -1,6 +1,6 @@
 # Current status
 
-Last updated 2026-11-26. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
+Last updated 2026-11-27. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
 
 ## Released
 
@@ -28,13 +28,17 @@ Plan: [../plans/active/phase-27-pluggable-services.md](../plans/active/phase-27-
 | E7 rest: PHP (windows.php.net + LampRabit builds), SQLite (SHA3 in a page), conda and Rust (installers), ngrok (no version list) still in Rust | open |
 | `scope: project`, connection adapters | **with** Firebase/PocketBase and service binding (the user, 2026-11-26: "start the other things one by one") |
 | Add/Remove a service in the running app (add, install, remove version, remove service) | done: the user tested it 2026-11-26, works; New Project's auto-install also tested and works |
-| macOS through CI (runs when `dev-1.0` is pushed) | **open: waiting for the user's OK to push** |
+| macOS through CI (`workflow_dispatch` on `dev-1.0`) | CI passes on macOS, Windows and Linux at `36a5bf2` (2026-11-27); smoke test still running |
+
+## In progress: phase 29, services for projects at create and clone
+
+Plan: [../plans/active/phase-29-service-binding.md](../plans/active/phase-29-service-binding.md). Step 1 built 2026-11-27 (manifest `binding:`, New Project's Services section, Connect on the Overview, S3 buckets); next: try it in the app, then disconnect and more framework adapters.
 
 ## Next release: 0.8 (not yet)
 
 The user, 2026-11-24: 0.8 ships from `dev-1.0` with a lot more features, **only once they're all built and tested**. Commits carry no AI attribution.
 
-Done on `dev-1.0` since phase 27: UI polish and Home's status strip + Needs attention (2026-11-23), fixes from the owner's notes (selection Start/Stop, phpMyAdmin after install, other stacks' Windows services and PATH, Windows Security exclusion), **phase 28 command palette**, complete (2026-11-24, [plan](../plans/active/phase-28-command-palette.md)). Usability fixes from the user's two 2026-11-24 lists (ports, admin kill, .test domains, NVM, live refresh, Cloudflare on your domain, default database app on Services, dependent services, pgAdmin 9.19 skipped, pip/uv/conda and Gradle projects), uncommitted: [session](../sessions/2026-11-24-usability-fixes.md); code signing stays in the backlog (the user, 2026-11-26; [backlog](../plans/backlog/usability-2026-11-24.md)). The owner's 12-item list of 2026-11-25 (title bar, Laravel serve commands, links start their service, Git branch pull/push and tags, Python/templates, templates from CLI/MCP, Node on a fresh PATH, Home layouts), uncommitted: [session](../sessions/2026-11-25-owner-list.md). 2026-11-26: compact tiles with detail, menus that no dimmed card can fade, a Git Stashes tab, PostgreSQL extensions per database, uncommitted: [session](../sessions/2026-11-26-tiles-stashes-pg-extensions.md). Everything since 0.6.0 is listed in [docs/since-0.6.md](../../docs/since-0.6.md).
+Done on `dev-1.0` since phase 27: UI polish and Home's status strip + Needs attention (2026-11-23), fixes from the owner's notes (selection Start/Stop, phpMyAdmin after install, other stacks' Windows services and PATH, Windows Security exclusion), **phase 28 command palette**, complete (2026-11-24, [plan](../plans/active/phase-28-command-palette.md)). Usability fixes from the user's two 2026-11-24 lists (ports, admin kill, .test domains, NVM, live refresh, Cloudflare on your domain, default database app on Services, dependent services, pgAdmin 9.19 skipped, pip/uv/conda and Gradle projects): [session](../sessions/2026-11-24-usability-fixes.md); code signing stays in the backlog (the user, 2026-11-26; [backlog](../plans/backlog/usability-2026-11-24.md)). The owner's 12-item list of 2026-11-25 (title bar, Laravel serve commands, links start their service, Git branch pull/push and tags, Python/templates, templates from CLI/MCP, Node on a fresh PATH, Home layouts): [session](../sessions/2026-11-25-owner-list.md). 2026-11-26: compact tiles with detail, menus that no dimmed card can fade, a Git Stashes tab, PostgreSQL extensions per database: [session](../sessions/2026-11-26-tiles-stashes-pg-extensions.md); 2026-11-27: phase 27 E7c–e (19 runtimes as YAML), New Project installs missing dependencies, phase 29 started. Everything since 0.6.0 is listed in [docs/since-0.6.md](../../docs/since-0.6.md).
 
 ## Next after phase 27
 

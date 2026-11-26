@@ -195,6 +195,7 @@ mod tests {
     /// stopped, with the address its drivers use, plus the projects' SQLite files.
     #[test]
     fn karotx_lists_every_local_database() {
+        let _list = crate::manifest::lock_extras();
         let kind = ServiceKind::from_id("karotx").expect("KarotX is bundled");
         let m = kind.manifest();
         assert!(manifest::is_bundled("karotx") && m.engine.is_none());

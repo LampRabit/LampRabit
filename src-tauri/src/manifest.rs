@@ -218,6 +218,59 @@ pub struct Manifest {
     /// Commands put on LampRabit's PATH (its shims) for the active version: `kind: cli`.
     #[serde(default)]
     pub commands: Vec<CommandDef>,
+    /// How a project uses it: offered when a project is created or cloned, and written into
+    /// the project's .env.
+    #[serde(default)]
+    pub binding: Option<Binding>,
+}
+
+/// How a project connects to a service (`binding:`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    /// What it's for in a project; one service per role (RustFS or MinIO for `storage`).
+    pub role: String,
+    /// The role in words, shown where it's offered ("Cache, queues and sessions").
+    pub label: String,
+    /// Every variable name apps use for it, with LampRabit's value. A project's .env (or
+    /// .env.example) names the ones it reads, and those are filled in.
+    #[serde(default)]
+    pub keys: Ordered<String>,
+    /// What a framework's project gets beyond those (by framework: `laravel`, `symfony`,
+    /// `nextjs`…, as LampRabit names it, lowercase without punctuation).
+    #[serde(default)]
+    pub frameworks: Ordered<Adapter>,
+    /// A resource made for each project: an S3 bucket named after it.
+    #[serde(default)]
+    pub creates: Option<Creates>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Adapter {
+    /// The file the lines go in (`.env.local` for Symfony); `.env` when not given.
+    #[serde(default)]
+    pub file: Option<String>,
+    /// Lines always written, whatever the file had.
+    #[serde(default)]
+    pub env: Ordered<String>,
+    /// PHP extensions the framework's client needs (Laravel's phpredis).
+    #[serde(default)]
+    pub php_extensions: Vec<String>,
+    /// Composer packages its client needs, added with `composer require`.
+    #[serde(default)]
+    pub composer: Vec<String>,
+    /// npm packages, added with the project's package manager.
+    #[serde(default)]
+    pub npm: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum Creates {
+    /// An S3 bucket through the service's S3 API, with its `connection` credentials
+    /// (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) on its first port.
+    S3Bucket,
 }
 
 /// What a manifest describes.
@@ -1172,6 +1225,14 @@ pub fn extra_indexes() -> Vec<u16> {
     EXTRAS.read().map(|e| e.iter().enumerate().filter(|(_, (_, shown))| *shown).filter_map(|(i, _)| u16::try_from(i).ok()).collect()).unwrap_or_default()
 }
 
+/// Tests that add or remove services, and tests that read every service, take this so
+/// one never sees the other's half-done change (the list is shared by the whole process).
+#[cfg(test)]
+pub fn lock_extras() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn extra(index: u16) -> &'static Manifest {
     add_bundled();
     EXTRAS.read().map(|e| e[usize::from(index)].0).expect("service list is unavailable")
@@ -1335,6 +1396,50 @@ impl Manifest {
             ];
             if let Some((field, _)) = running.iter().find(|(_, set)| *set) {
                 return Err(format!("{field} is for services; a {} doesn't run", if self.kind == Kind::Cli { "kind: cli" } else { "kind: tool" }));
+            }
+        }
+        if let Some(b) = &self.binding {
+            if !service {
+                return Err("binding is for services".into());
+            }
+            if b.role.is_empty() || !b.role.chars().all(|c| c.is_ascii_lowercase() || c == '-') || b.label.trim().is_empty() {
+                return Err("binding needs a role (lowercase letters and dashes) and a label".into());
+            }
+            let var = |k: &str| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !k.starts_with(|c: char| c.is_ascii_digit());
+            for (k, _) in b.keys.iter() {
+                if !var(k) {
+                    return Err(format!("binding.keys: \"{k}\" isn't a variable name"));
+                }
+            }
+            for (framework, a) in b.frameworks.iter() {
+                if framework.is_empty() || !framework.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {
+                    return Err(format!("binding.frameworks: \"{framework}\" must be lowercase letters and digits (laravel, nextjs)"));
+                }
+                if let Some(f) = &a.file
+                    && (!f.starts_with(".env") || f.contains(['/', '\\']))
+                {
+                    return Err(format!("binding.frameworks.{framework}.file: \"{f}\" must be a .env file in the project's folder"));
+                }
+                if let Some((k, _)) = a.env.iter().find(|(k, _)| !var(k)) {
+                    return Err(format!("binding.frameworks.{framework}.env: \"{k}\" isn't a variable name"));
+                }
+                if let Some(e) = a.php_extensions.iter().find(|e| e.is_empty() || !e.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+                    return Err(format!("binding.frameworks.{framework}.php_extensions: \"{e}\" isn't an extension name"));
+                }
+                let package = |p: &str, scoped: bool| {
+                    !p.is_empty() && !p.starts_with('-') && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c) || (scoped && c == '@')) && !p.contains("..")
+                };
+                if let Some(p) = a.composer.iter().find(|p| !package(p, false) || p.matches('/').count() != 1) {
+                    return Err(format!("binding.frameworks.{framework}.composer: \"{p}\" isn't a vendor/package name"));
+                }
+                if let Some(p) = a.npm.iter().find(|p| !package(p, true)) {
+                    return Err(format!("binding.frameworks.{framework}.npm: \"{p}\" isn't a package name"));
+                }
+            }
+            if matches!(b.creates, Some(Creates::S3Bucket))
+                && !self.connection.as_ref().is_some_and(|c| c.env.iter().any(|(k, _)| k == "AWS_ACCESS_KEY_ID") && c.env.iter().any(|(k, _)| k == "AWS_SECRET_ACCESS_KEY"))
+            {
+                return Err("binding.creates: s3_bucket needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in connection.env".into());
             }
         }
         if self.kind != Kind::Cli && !self.commands.is_empty() {
@@ -1584,6 +1689,10 @@ impl Manifest {
         if self.ui.is_some() {
             allowed.push("ui.url".into());
         }
+        // A binding's lines name the project (its bucket, its key prefix).
+        if self.binding.is_some() {
+            allowed.push("project".into());
+        }
         for text in self.texts() {
             for name in placeholders(text)? {
                 let engine_only = name == "server.admin" && self.engine.is_some();
@@ -1645,6 +1754,12 @@ impl Manifest {
         }
         if let Some(stop) = &self.stop {
             out.extend(stop.command.iter().flat_map(Arg::all));
+        }
+        if let Some(b) = &self.binding {
+            out.extend(b.keys.iter().map(|(_, v)| v.as_str()));
+            for (_, a) in b.frameworks.iter() {
+                out.extend(a.env.iter().map(|(_, v)| v.as_str()));
+            }
         }
         for c in &self.commands {
             out.extend(c.program.all());

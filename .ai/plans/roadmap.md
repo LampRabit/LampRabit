@@ -61,6 +61,7 @@ bin/<runtime>/<version>/   etc/<runtime>/   www/   data/mariadb/   logs/   tmp/ 
 The spec's recommended order, checked against the code. Each item links to its backlog plan; an item becomes a numbered phase (and moves to `active/`) when the user starts it.
 
 1. [Command palette + action registry](active/phase-28-command-palette.md): phase 28, complete 2026-11-24
+- [Services for projects at create and clone](active/phase-29-service-binding.md): phase 29, started 2026-11-27 at the user's request (from the service-binding backlog, ahead of the project model)
 2. Service manifests: phase 27, in progress
 3. [Project model: endpoints and kinds](backlog/project-model.md): foundation for everything non-web (partly built)
 4. [Tools tab](backlog/tools-tab-build-list.md) and [dynamic dashboard](backlog/dynamic-dashboard.md)

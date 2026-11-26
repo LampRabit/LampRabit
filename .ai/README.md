@@ -47,6 +47,7 @@ Read the one for the code you're changing. Don't reverse a decision without aski
 | Roadmap: every phase with its status and product-level decisions | [plans/roadmap.md](plans/roadmap.md) |
 | **Active:** phase 27, pluggable services (branch `dev-1.0`) | [plans/active/phase-27-pluggable-services.md](plans/active/phase-27-pluggable-services.md) |
 | Phase 28, command palette (complete, not released) | [plans/active/phase-28-command-palette.md](plans/active/phase-28-command-palette.md) |
+| **Active:** phase 29, services for projects at create and clone (service binding) | [plans/active/phase-29-service-binding.md](plans/active/phase-29-service-binding.md) |
 | Completed phases (6, 7, 9–26), one file each | [plans/completed/](plans/completed/) |
 | **Order** of the backlog (confirmed 2026-11-21) | [plans/roadmap.md](plans/roadmap.md) "Next" |
 
@@ -60,7 +61,7 @@ Backlog (`plans/backlog/`), each with what exists today, feasibility checked aga
 | Dynamic dashboard (Home redesign) | [dynamic-dashboard.md](plans/backlog/dynamic-dashboard.md) | redesign |
 | ASP.NET Core / .NET | [dotnet.md](plans/backlog/dotnet.md) | not started |
 | Mobile Dev Hub, Dart/Flutter, phone ↔ local backend, LAN testing | [mobile-dev-hub.md](plans/backlog/mobile-dev-hub.md) | not started |
-| One-click service binding to projects | [service-binding.md](plans/backlog/service-binding.md) | partly built |
+| One-click service binding to projects | [service-binding.md](plans/backlog/service-binding.md) | step 1 built as phase 29 |
 | Local BaaS (Firebase emulators, PocketBase), Stripe | [local-baas-payments.md](plans/backlog/local-baas-payments.md) | not started, confirmed |
 | Projects from any folder/drive, offline recovery | [projects-anywhere.md](plans/backlog/projects-anywhere.md) | approved |
 | WebSockets: proxy, tester, WS doctor | [websockets.md](plans/backlog/websockets.md) | proxy mostly shipped |

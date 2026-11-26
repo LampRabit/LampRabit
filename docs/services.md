@@ -432,6 +432,37 @@ ui: { domain: n8n, port: http }
 
 `connection` is what Home's **Connect your app** card and the service's card copy: a URL and `.env` lines, in the order written. Use `127.0.0.1` rather than `localhost`, because MySQL clients read `localhost` as "use the Unix socket". `ui` serves a web interface at `https://<domain>.test` through the web server, and `{{ui.url}}` is that address (for software that needs to know its public URL).
 
+### How projects use it: `binding`
+
+A service with `binding` is offered to projects besides their database: in New Project (one per role, installed first when missing), and on a project's Overview, where a cloned project sees the services its `.env.example` names. Connecting one starts it, makes what the project needs (`creates`), turns on PHP extensions, writes the `.env` lines and adds the client packages in the project's task log.
+
+```yaml
+binding:
+  role: cache                       # one service per role in a project
+  label: Cache, queues and sessions
+  keys:                             # every name apps use for it, with LampRabit's value
+    REDIS_HOST: 127.0.0.1
+    REDIS_PORT: "{{port.redis}}"
+    REDIS_URL: "redis://127.0.0.1:{{port.redis}}"
+  frameworks:                       # what each framework's project gets
+    laravel:
+      env: { CACHE_STORE: redis, QUEUE_CONNECTION: redis, SESSION_DRIVER: redis }
+      php_extensions: [redis]
+    symfony:
+      file: .env.local
+      env: { REDIS_URL: "redis://127.0.0.1:{{port.redis}}" }
+```
+
+| Field | What it is |
+|---|---|
+| `role` | `cache`, `mail`, `storage`, `search`, `queue`…: a project uses one service per role (RustFS or MinIO for storage). |
+| `label` | The role in words, where it's offered. |
+| `keys` | Each variable name apps use for the service, with its value. A project's `.env` (or `.env.example`, `.env.dist`) names the ones it reads, and only those are filled in: nothing unknown is added. |
+| `frameworks` | By framework, as LampRabit names it lowercase without punctuation (`laravel`, `symfony`, `nextjs`, `nestjs`, `nuxt`, `express`; a template's id for New Project). `env` lines are always written; `file` is the file (`.env` by default, a `.env*` in the project's folder); `php_extensions` are turned on for the project's PHP; `composer` and `npm` packages are added when the project doesn't have them. |
+| `creates` | `s3_bucket`: a bucket named after the project, made through the service's S3 API with its `connection` keys (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). |
+
+`{{project}}` is the project's name as a bucket name (lowercase letters, digits and dashes). A missing `.env` starts as a copy of `.env.example`. A service is offered when its framework has an adapter, or when the project's files name one of its `keys`.
+
 ### A database client: `connects`
 
 A database client (KarotX is one) can show every local database without the user typing anything. LampRabit keeps a services file in the client's data folder that lists every installed database service, running or stopped, and every SQLite file in the projects. It rewrites the file (atomically, readable only by the current user, since it holds passwords) within a second of a database being installed, removed, started or stopped. The client watches the file, so pass its path in `run`.

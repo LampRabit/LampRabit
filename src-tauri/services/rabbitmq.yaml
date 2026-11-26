@@ -69,3 +69,14 @@ connection:
     RABBITMQ_PASSWORD: guest
 keywords: [queue, amqp, message broker, jobs]
 docs: https://www.rabbitmq.com/docs
+
+binding:
+  role: queue
+  label: Message queue
+  keys:
+    RABBITMQ_HOST: 127.0.0.1
+    RABBITMQ_PORT: "{{port.amqp}}"
+    RABBITMQ_USER: guest
+    RABBITMQ_PASSWORD: guest
+    AMQP_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}"
+    RABBITMQ_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}"

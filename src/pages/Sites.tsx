@@ -38,6 +38,7 @@ import Dialog from "../components/Dialog";
 import ProjectDomains from "../components/ProjectDomains";
 import ProjectDependencies from "../components/ProjectDependencies";
 import ProjectGit, { CloneDialog } from "../components/ProjectGit";
+import ProjectServices from "../components/ProjectServices";
 import ProjectDoctor from "../components/ProjectDoctor";
 import ProjectProcesses, { processFrom } from "../components/ProjectProcesses";
 import { usePageToolbar } from "../components/PageToolbar";
@@ -890,6 +891,7 @@ function Overview({
         >
           <div className="space-y-3">
             {site.database && <DatabaseRow site={site} database={site.database} dbUrl={dbUrl} />}
+            <ProjectServices site={site} />
 
             {urlMismatch && (
               <div className="flex items-center gap-2 rounded-xl border border-warn/30 bg-warn/10 py-1.5 pr-1.5 pl-2.5 text-xs text-warn">

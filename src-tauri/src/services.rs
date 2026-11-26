@@ -1381,6 +1381,7 @@ health: { http: { path: /health } }
 
     #[test]
     fn local_service_files_load_update_and_hide() {
+        let _list = manifest::lock_extras();
         let dir = std::env::temp_dir().join(format!("lr-local-services-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let put = |folder: &str, text: &str| {

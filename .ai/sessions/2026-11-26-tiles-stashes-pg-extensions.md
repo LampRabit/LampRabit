@@ -32,6 +32,18 @@ The user: "commit current changes, keep the code signin as backlog and start the
 - Add/Remove in the running app: computer use isn't available in this session, so it's waiting on the user (a test file was prepared; the CLI's `service check` passes on it). macOS CI needs `dev-1.0` pushed: asked the user.
 - New Project installs missing dependencies (decision in projects.md), `lib/projectNeeds.ts` with tests, `project_requirements` command.
 
+## 2026-11-27 (continued)
+
+The user tested Add a service / install / remove version / remove service, and New Project with a missing dependency: both work. Then: "Push it and check the MacOs CI. while that's in progress, you can continue making the dependancies yamls and make them dynamic too."
+
+- Pushed `dev-1.0`. CI only ran on `main` and pull requests, so `workflow_dispatch` was added to ci.yml; CI and the smoke test were started by hand on the branch.
+- CI on `ab34fc8`: all four jobs passed (macOS included). The twelve-runtime commit then failed on Linux and macOS: Erlang's Windows-only `origin` (fixed, now checked on every platform); then macOS hit a port race in `mcp::tests::serves_over_http` (fixed: retries another port).
+- Runtimes moved to YAML: Composer, Java (LTS lines only now), Go, Maven, Gradle, Erlang, cloudflared, Compass, Mongotools, phpMyAdmin, phpRedisAdmin, phpPgAdmin, Git, Python. Commits `b974487`, `946a818`, `bbcbb5d`, `36a5bf2`. Still Rust: PHP, SQLite, conda, Rust, ngrok (each needs its own source type).
+
+- CI passed on all three platforms at `36a5bf2` once the two failures were fixed. Two older test races (the shared service list) are fixed with `manifest::lock_extras()`.
+
+Then: "Okay, next we need to do that while creating or cloning project it is currently asking for Database only, it should Ask for other services too it the project supports it, like redis, rust fs or minIO and other available services." Phase 29 (moved from the service-binding backlog): manifest `binding:`, `binding.rs`, three commands, New Project's Services section, Connect on the Overview. Details in [the phase file](../plans/active/phase-29-service-binding.md).
+
 ## Next
 
-Phase 27: the user's Add/Remove click test and the push for macOS CI; then E7's remaining runtimes (new source types). Then the roadmap's next item, the project model (endpoints and kinds).
+Phase 29: try it in the app (Laravel + Redis + RustFS; Connect on a clone). Phase 27: the smoke test result on `dev-1.0`; then E7's remaining runtimes (new source types). Then the roadmap's next item, the project model (endpoints and kinds).

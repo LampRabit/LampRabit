@@ -35,3 +35,20 @@ connection:
     MEILISEARCH_KEY: ""
 keywords: [search, full text]
 docs: https://www.meilisearch.com/docs
+
+binding:
+  role: search
+  label: Search
+  keys:
+    MEILISEARCH_HOST: "http://127.0.0.1:{{port.http}}"
+    MEILISEARCH_KEY: ""
+    MEILI_HOST: "http://127.0.0.1:{{port.http}}"
+  frameworks:
+    laravel:
+      env: { SCOUT_DRIVER: meilisearch, MEILISEARCH_HOST: "http://127.0.0.1:{{port.http}}", MEILISEARCH_KEY: "" }
+      composer: [laravel/scout, meilisearch/meilisearch-php, http-interop/http-factory-guzzle]
+    nextjs: &node
+      env: { MEILISEARCH_HOST: "http://127.0.0.1:{{port.http}}" }
+    nuxt: *node
+    nestjs: *node
+    express: *node

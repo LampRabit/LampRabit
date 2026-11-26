@@ -469,6 +469,7 @@ mod tests {
 
     #[test]
     fn every_runtime_is_grouped_and_named() {
+        let _list = manifest::lock_extras();
         let catalog = catalog();
         assert!(catalog.groups.iter().all(|g| g.id != "other"), "add new runtimes to a group: {:?}", catalog.groups.iter().find(|g| g.id == "other").map(|g| &g.items));
         // Services other tests add from a file (the shared list) aren't LampRabit's own.

@@ -35,3 +35,14 @@ connection:
     MEMCACHED_PORT: "{{port.memcached}}"
 keywords: [cache, session]
 docs: https://github.com/memcached/memcached/wiki
+
+binding:
+  role: cache
+  label: Cache, queues and sessions
+  keys:
+    MEMCACHED_HOST: 127.0.0.1
+    MEMCACHED_PORT: "{{port.memcached}}"
+  frameworks:
+    laravel:
+      env: { CACHE_STORE: memcached, MEMCACHED_HOST: 127.0.0.1, MEMCACHED_PORT: "{{port.memcached}}" }
+      php_extensions: [memcached]

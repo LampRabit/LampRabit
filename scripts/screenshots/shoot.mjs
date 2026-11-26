@@ -1,6 +1,6 @@
 // Captures every main view of the app with a fake backend (harness.tsx) in headless Edge
 // or Chrome, into scripts/screenshots/out/. Start `npx vite --port 1430` first, or pass
-// --serve to have this script start it. Usage: node scripts/screenshots/shoot.mjs [nameâ€¦]
+// --serve to have this script start it. Usage: node scripts/screenshots/shoot.mjs [nameÃ¢â‚¬Â¦]
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +32,7 @@ const views = {
   palette: "page=overview&palette=1",
   "palette-dark": "page=overview&palette=1&theme=dark",
   sites: "page=sites",
+  "sites-services": "page=sites&height=1700",
   "git-changes": "page=sites&tab=git&file=README.md",
   "git-changes-dark": "page=sites&tab=git&file=README.md&theme=dark",
   "git-clean-ahead": "page=sites&tab=git&clean=1&ahead=2",

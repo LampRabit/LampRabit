@@ -249,6 +249,26 @@ export type GitStashAction =
   | { kind: "branch"; index: number; name: string }
   | { kind: "clear" };
 
+/** A service a project can use besides its database (binding.rs `Offer`). */
+export interface ServiceOffer {
+  service: Runtime;
+  name: string;
+  /** One service per role in a project: RustFS or MinIO for "storage". */
+  role: string;
+  roleLabel: string;
+  installed: boolean;
+  unavailable: string | null;
+  /** Its lines are in the project's file already, with LampRabit's values. */
+  bound: boolean;
+  /** The project's .env or .env.example names its variables. */
+  named: boolean;
+  file: string;
+  lines: [string, string][];
+  /** "composer: laravel/scout", added with it. */
+  packages: string[];
+  phpExtensions: string[];
+}
+
 /** A PostgreSQL extension; `installedVersion` is set when the database has it. */
 export interface PgExtension {
   name: string;
@@ -1276,6 +1296,10 @@ export const api = {
   projectFile: (name: string) => invoke<{ file: ProjectFile; matches: boolean } | null>("project_file", { name }),
   saveProjectFile: (name: string) => invoke<void>("save_project_file", { name }),
   applyProcesses: (start: string[], stop: string[]) => invoke<string[]>("apply_processes", { start, stop }),
+  projectServiceOffers: (name: string) => invoke<ServiceOffer[]>("project_service_offers", { name }),
+  templateServiceOffers: (template: string, name: string) => invoke<ServiceOffer[]>("template_service_offers", { template, name }),
+  /** Starts the service, makes the project's bucket, writes its .env lines; returns them. */
+  bindProjectService: (name: string, service: Runtime) => invoke<string[]>("bind_project_service", { name, service }),
   /** How a new project's needs get met: [runtime id or "node", oldest version]. */
   projectRequirements: (needs: [string, string | null][]) => invoke<Requirement[]>("project_requirements", { needs }),
   runtimeRequirements: (runtime: Runtime, version?: string) => invoke<Requirement[]>("runtime_requirements", { runtime, version: version ?? null }),

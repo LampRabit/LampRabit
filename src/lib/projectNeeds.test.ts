@@ -57,6 +57,11 @@ describe("what a new project installs first", () => {
     expect(projectNeeds({ ...base, template: vite, nodeVersions: null }).toInstall).toEqual([]);
   });
 
+  it("installs the services picked that aren't there yet", () => {
+    const plan = projectNeeds({ ...base, services: [{ id: "redis", installed: true }, { id: "rustfs", installed: false }] });
+    expect(plan.toInstall).toEqual([["rustfs", null]]);
+  });
+
   it("compares versions by their numbers", () => {
     expect(atLeast("8.4.27", "8.2")).toBe(true);
     expect(atLeast("8.1.30", "8.2")).toBe(false);

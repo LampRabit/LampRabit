@@ -126,6 +126,8 @@ export default function NewProject() {
   const [nodeVersion, setNodeVersion] = useState<string | null>(null);
   const [packageManager, setPackageManager] = useState<PackageManager>("npm");
   const [pythonManager, setPythonManager] = useState<PythonManager>("pip");
+  // Other services to connect, one per role (cache, mail, storage, search): role -> service.
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const [phase, setPhase] = useState<Phase>({ kind: "form" });
   const [stepAt, setStepAt] = useState(0);
   const [steps, setSteps] = useState<string[]>([]);
@@ -173,6 +175,10 @@ export default function NewProject() {
   // (NVM first), the template's language, uv/Conda/Bun when picked, and a database server
   // (the default one when the template can use it).
   const languagesMissing = (["python", "java", "go", "rust"] as const).filter((l) => template?.[l] && !settings.data?.versions[l]);
+  const serviceOffers = useQuery({ queryKey: ["template-service-offers", template?.id], queryFn: () => api.templateServiceOffers(template!.id, ""), enabled: open && !!template });
+  const offers = (serviceOffers.data ?? []).filter((o) => !o.unavailable);
+  const roles = [...new Set(offers.map((o) => o.role))];
+  const chosen = offers.filter((o) => picked[o.role] === o.service);
   const { toInstall, installEngine } = projectNeeds({
     template,
     versions: (settings.data?.versions ?? {}) as Record<string, string | null | undefined>,
@@ -184,6 +190,7 @@ export default function NewProject() {
     pythonManager,
     packageManager,
     defaultDatabase: settings.data?.defaultDatabase,
+    services: chosen.map((o) => ({ id: o.service, installed: o.installed })),
   });
   const installNames = toInstall.map(([id, min]) => `${id === "node" ? "Node.js" : (runtimeLabels[id as keyof typeof runtimeLabels] ?? id)}${min ? ` ${min}+` : ""}`);
   const dbMissing = dbUse === "required" && !hasDatabase && !installEngine;
@@ -236,6 +243,7 @@ export default function NewProject() {
     setVariables(Object.fromEntries(template.variables.map((v) => [v.id, v.default ?? (v.type === "choice" ? (v.options[0]?.value ?? "") : v.type === "bool" ? "false" : "")])));
     setOptional(Object.fromEntries(template.optionalSteps.map((o) => [o.id, o.default])));
     setApproved(false);
+    setPicked({});
     setWithDb(template.database === "required" || (template.database === "optional" && hasDatabase));
   }, [template?.id, template?.source, hasDatabase]);
 
@@ -304,6 +312,7 @@ export default function NewProject() {
         ...(template.rust ? [["Rust", settings.data?.versions.rust ?? "not installed"] as [string, string]] : []),
         ...(settings.data && settings.data.webServers.length > 1 ? [["Web server", runtimeLabels[server ?? settings.data.webServers[0]]] as [string, string]] : []),
         ...(dbUse !== "none" ? [["Database", usesDb && (chosenEngine ?? installEngine) ? (chosenEngine === "sqlite" ? "SQLite file" : `${db} on ${runtimeLabels[(chosenEngine ?? installEngine)!]}`) : "None"] as [string, string]] : []),
+        ...(chosen.length > 0 ? [["Services", chosen.map((o) => o.name).join(", ")] as [string, string]] : []),
         ...(installNames.length > 0 ? [["Installs first", installNames.join(", ")] as [string, string]] : []),
         ...shownVariables.map((v) => [v.label, v.type === "bool" ? (variables[v.id] === "true" ? "Yes" : "No") : (variables[v.id] || "—")] as [string, string]),
         ...shownOptional.filter((o) => optional[o.id] ?? o.default).map((o) => ["Also", o.label] as [string, string]),
@@ -365,7 +374,19 @@ export default function NewProject() {
         packageManager: template.usesNode || template.nodeSteps ? packageManager : null,
         pythonManager: template.python ? pythonManager : null,
       });
-      setPhase({ kind: "done", url: created.url, note: created.note });
+      // Then the services picked: started, the bucket made, the .env written. A failure here
+      // leaves the project as it is and says what didn't connect.
+      const failed: string[] = [];
+      for (const o of chosen) {
+        setSteps((st) => [...st, `Connecting ${o.name}`]);
+        try {
+          await api.bindProjectService(name, o.service);
+        } catch (e) {
+          failed.push(`${o.name}: ${String(e)}`);
+        }
+      }
+      const note = [created.note, failed.length ? `Not connected: ${failed.join("; ")}. Connect them from the project's Overview.` : null].filter(Boolean).join(" ");
+      setPhase({ kind: "done", url: created.url, note: note || null });
     } catch (e) {
       setPhase({ kind: "failed", error: String(e) });
     }
@@ -694,6 +715,39 @@ export default function NewProject() {
                           />
                         </label>
                       )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Services: cache, mail, storage, search… one per role */}
+                {roles.length > 0 && (
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-medium text-muted">Services</h3>
+                    <div className="space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-card">
+                      {roles.map((role) => {
+                        const choices = offers.filter((o) => o.role === role);
+                        const current = picked[role] ?? "";
+                        return (
+                          <div key={role} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium">{choices[0].roleLabel}</div>
+                              <div className="text-xs text-muted">
+                                {current
+                                  ? (() => {
+                                      const o = choices.find((c) => c.service === current)!;
+                                      return `${o.installed ? "" : "Installed first, then "}${o.installed ? "Started" : "started"}, written into ${o.file}${o.packages.length ? `, with ${o.packages.map((p) => p.split(": ")[1]).join(", ")}` : ""}${o.phpExtensions.length ? `; PHP's ${o.phpExtensions.join(", ")} turned on` : ""}.`;
+                                    })()
+                                  : "Not used"}
+                              </div>
+                            </div>
+                            <Segmented
+                              value={current}
+                              onChange={(v: string) => setPicked((p) => ({ ...p, [role]: v }))}
+                              options={[{ value: "", label: "None" }, ...choices.map((c) => ({ value: c.service as string, label: c.name }))]}
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

@@ -1,6 +1,7 @@
 mod apps;
 mod cmd;
 mod backups;
+mod binding;
 mod catalog;
 mod clients;
 mod comfort;
@@ -813,6 +814,9 @@ pub fn run() {
             restart_frankenphp_workers,
             runtime_requirements,
             project_requirements,
+            project_service_offers,
+            template_service_offers,
+            bind_project_service,
             get_settings,
             save_settings,
             env_paths,

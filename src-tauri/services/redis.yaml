@@ -45,3 +45,27 @@ connection:
     REDIS_PORT: "{{port.redis}}"
 keywords: [cache, queue, session, key value]
 docs: https://redis.io/docs/latest/
+
+# How a project connects (New Project, Clone, its Overview): the names apps read, and what
+# each framework's project gets.
+binding:
+  role: cache
+  label: Cache, queues and sessions
+  keys:
+    REDIS_HOST: 127.0.0.1
+    REDIS_PORT: "{{port.redis}}"
+    REDIS_PASSWORD: ""
+    REDIS_URL: "redis://127.0.0.1:{{port.redis}}"
+    REDIS_DSN: "redis://127.0.0.1:{{port.redis}}"
+  frameworks:
+    laravel:
+      env: { REDIS_CLIENT: phpredis, REDIS_HOST: 127.0.0.1, REDIS_PORT: "{{port.redis}}", REDIS_PASSWORD: "null", CACHE_STORE: redis, QUEUE_CONNECTION: redis, SESSION_DRIVER: redis }
+      php_extensions: [redis]
+    symfony:
+      file: .env.local
+      env: { REDIS_URL: "redis://127.0.0.1:{{port.redis}}" }
+    nextjs: &node
+      env: { REDIS_URL: "redis://127.0.0.1:{{port.redis}}" }
+    nuxt: *node
+    nestjs: *node
+    express: *node

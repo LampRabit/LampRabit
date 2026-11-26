@@ -1,5 +1,7 @@
 # One-click service binding to projects
 
+**Now phase 29** ([../active/phase-29-service-binding.md](../active/phase-29-service-binding.md)), started 2026-11-27: offered at create and clone, connected from the Overview.
+
 Home: Projects. Source: [spec](../source-specs/2026-11-21-feature-context.md) "Feature 9". Status: **partly built**. Size: L.
 
 "Add Redis / Mail / Storage / Search / Queue to this project" from the project page.

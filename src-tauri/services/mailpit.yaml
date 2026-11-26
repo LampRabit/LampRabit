@@ -47,3 +47,27 @@ connection:
     MAIL_ENCRYPTION: "null"
 keywords: [mail, email, smtp, inbox]
 docs: https://mailpit.axllent.org/docs/
+
+binding:
+  role: mail
+  label: Mail (caught in Mailpit's inbox)
+  keys:
+    MAIL_MAILER: smtp
+    MAIL_HOST: 127.0.0.1
+    MAIL_PORT: "{{port.smtp}}"
+    MAILER_DSN: "smtp://127.0.0.1:{{port.smtp}}"
+    SMTP_HOST: 127.0.0.1
+    SMTP_PORT: "{{port.smtp}}"
+    EMAIL_HOST: 127.0.0.1
+    EMAIL_PORT: "{{port.smtp}}"
+  frameworks:
+    laravel:
+      env: { MAIL_MAILER: smtp, MAIL_HOST: 127.0.0.1, MAIL_PORT: "{{port.smtp}}", MAIL_USERNAME: "null", MAIL_PASSWORD: "null" }
+    symfony:
+      file: .env.local
+      env: { MAILER_DSN: "smtp://127.0.0.1:{{port.smtp}}" }
+    nextjs: &node
+      env: { SMTP_HOST: 127.0.0.1, SMTP_PORT: "{{port.smtp}}" }
+    nuxt: *node
+    nestjs: *node
+    express: *node

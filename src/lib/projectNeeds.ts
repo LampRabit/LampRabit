@@ -17,6 +17,8 @@ export interface NeedsInput {
   pythonManager: PythonManager;
   packageManager: PackageManager;
   defaultDatabase: string | null | undefined;
+  /** Services picked to connect (Redis, RustFS…); the ones not installed are installed first. */
+  services?: { id: string; installed: boolean }[];
 }
 
 export interface NeedsPlan {
@@ -63,6 +65,9 @@ export function projectNeeds(i: NeedsInput): NeedsPlan {
     const choices = t.engines ?? ["mariadb", "mysql"];
     out.installEngine = choices.find((e) => e === i.defaultDatabase) ?? choices.find((e) => e !== "sqlite") ?? null;
     if (out.installEngine) out.toInstall.push([out.installEngine, null]);
+  }
+  for (const s of i.services ?? []) {
+    if (!s.installed) out.toInstall.push([s.id, null]);
   }
   return out;
 }
