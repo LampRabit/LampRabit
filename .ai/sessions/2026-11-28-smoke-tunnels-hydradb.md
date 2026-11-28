@@ -18,6 +18,8 @@
 
 12. "fit all the project in the widget … 5 projects height and rest can be scrollable; we don't need the framework name … place git changes there; sort the projects recent changes wise; add the KarotX into the Quick Shortcut". Done: all projects, `max-h-62` scroll; subtitle Git or address; `sites::last_change` (top level + source folders + .git index/HEAD log); KarotX first in Quick shortcuts.
 
+13. "commit and bump the 0.7 release", then "I've pushed the commits, run the CI and test, If something breaks, do the fix and bump the release". Committed `3e2d70c` + `cb013e5` (0.7.0); full smoke found OpenSearch on an older JAVA_HOME, RabbitMQ's Erlang hint (Ubuntu's is too old) and Elasticsearch on Intel Macs: fixed in `b240e2d`, `a9b7626`; all green. Version stays 0.7.0 (never tagged).
+
 ## Decisions (the user's)
 
 - Rust on Windows: MSVC when the C++ Build Tools are installed, GNU otherwise (`context/decisions/runtimes-and-downloads.md`).

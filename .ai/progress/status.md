@@ -35,7 +35,9 @@ Plan: [../plans/active/phase-27-pluggable-services.md](../plans/active/phase-27-
 
 Plan: [../plans/active/phase-29-service-binding.md](../plans/active/phase-29-service-binding.md). Step 1 built 2026-11-27 (manifest `binding:`, New Project's Services section, Connect on the Overview, S3 buckets); next: try it in the app, then disconnect and more framework adapters.
 
-## Next release: 0.7.0 (bumped and committed, not released)
+## Next release: 0.7.0 (bumped, committed and pushed; CI and smoke green; not tagged)
+
+Checked 2026-11-28 on `dev-1.0` at `a9b7626`: CI green on Windows, macOS and Linux; the full smoke run's only failures (OpenSearch's Java, RabbitMQ's Erlang in CI, Elasticsearch on Intel Macs) were fixed in `b240e2d`/`a9b7626` and their re-run passed on all four systems. Next: tag `v0.7.0` when the user says so.
 
 Version 0.7.0 in package.json, tauri.conf.json, Cargo.toml and the lock files; `CHANGELOG.md` has its section (from `docs/since-0.6.md`, which starts over once 0.7.0 ships). Releasing is tagging `v0.7.0` per RELEASING.md, when the user says so. The user, 2026-11-28: the next release from `dev-1.0` is **0.7.0** ("we need to release a build … before another new build"), so people get a stable build; finish phase 27's leftovers and leave no known bug, but **don't release until the user says so**. Then PHP to YAML.
 
