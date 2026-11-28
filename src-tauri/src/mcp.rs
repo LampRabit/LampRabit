@@ -50,6 +50,29 @@ fn tools() -> Vec<Tool> {
         t("git_status", "A project's Git branch, upstream with ahead/behind counts, changed files and remotes (credentials stripped).", "git.status", project(), true, false),
         t("list_runtimes", "Installed runtimes (PHP, Node via NVM, MariaDB, MySQL, PostgreSQL, Redis, Java…) with the version in use and every installed version.", "runtimes", none(), true, false),
         t("list_templates", "Project templates (Laravel, Symfony, WordPress, Vite, Next.js, Django…) with their ids, for create_project.", "templates", none(), true, false),
+        t("list_config_files", "Every config file LampRabit uses, with its path and what it belongs to: each service's (httpd.conf, my.ini…), php.ini for each installed PHP version, Composer's global config, LampRabit's settings and the hosts file. Read them to see how something is set up.", "files", none(), true, false),
+        t(
+            "list_php_extensions",
+            "PHP's extensions for one version (the active one by default): which are on, which are installed but off, and which can be downloaded.",
+            "php.extensions",
+            json!({"type": "object", "properties": {"version": {"type": "string", "description": "A PHP version, like 8.4.14 (default: the active one)"}}}),
+            true,
+            false,
+        ),
+        t(
+            "set_php_extension",
+            "Turn a PHP extension on or off (downloading it first when it isn't installed). The web servers restart to apply it.",
+            "php.extension",
+            json!({"type": "object", "properties": {
+                "extension": {"type": "string", "description": "Its name, from list_php_extensions (xdebug, redis, intl…)"},
+                "enabled": {"type": "boolean"},
+                "version": {"type": "string", "description": "A PHP version (default: the active one)"}
+            }, "required": ["extension", "enabled"]}),
+            false,
+            false,
+        ),
+        t("restart_running_services", "Restart every running service, for example after changing config files. Returns the problems, if any.", "restart_running", none(), false, false),
+        t("open_project_in_editor", "Open a project's folder in the user's code editor (Settings > General).", "project.editor", project(), false, false),
         t("start_service", "Start a service (and what it needs, like PHP for a web server).", "service.start", service(), false, false),
         t("stop_service", "Stop a service. Sites or projects using it stop working until it starts again.", "service.stop", service(), false, true),
         t("restart_service", "Restart a service, for example after changing its config.", "service.restart", service(), false, false),
@@ -80,6 +103,41 @@ fn tools() -> Vec<Tool> {
             false,
         ),
         t(
+            "get_template",
+            "A project template's YAML (yours or built-in), to base a new template on. Templates are LampRabit's recipe for a new project: requires, variables (wizard fields), steps (composer, php, run, env, write, append, replace, download, create_database, git_init), serve, commands and processes.",
+            "template.show",
+            json!({"type": "object", "properties": {"id": {"type": "string", "description": "Template id (see list_templates)"}}, "required": ["id"]}),
+            true,
+            false,
+        ),
+        t(
+            "template_format",
+            "The annotated example template: every field, step kind and {{placeholder}} a LampRabit template can use. Read it before writing one with save_template.",
+            "template.example",
+            json!({"type": "object", "properties": {}}),
+            true,
+            false,
+        ),
+        t(
+            "draft_template_from_project",
+            "Draft a template that recreates an existing project in www: its Git remote, Composer/Node packages, .env, database, PHP version, processes, subdomains, dev server and commands. Review and adjust the YAML, then save it with save_template.",
+            "template.from_project",
+            json!({"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}),
+            true,
+            false,
+        ),
+        t(
+            "save_template",
+            "Save a project template (YAML, see template_format) so it shows in New project and works with create_project. It's checked the way the template editor checks it; an existing id is only replaced with replace: true. Wrap the setup the user describes (the commands they'd run, the files they'd write, the .env values) into steps.",
+            "template.save",
+            json!({"type": "object", "properties": {
+                "yaml": {"type": "string", "description": "The whole template"},
+                "replace": {"type": "boolean", "description": "Replace your template with the same id"}
+            }, "required": ["yaml"]}),
+            false,
+            false,
+        ),
+        t(
             "install_runtime",
             "Download and use a runtime version (checksum checked), such as php 8.4, mariadb, redis. Without a version, the LTS or newest.",
             "runtime.install",
@@ -97,9 +155,14 @@ fn tools() -> Vec<Tool> {
 fn request(tool: &Tool, args: &Value) -> Value {
     match tool.cmd {
         "service.start" | "service.stop" | "service.restart" => json!({"name": args["service"]}),
-        "doctor" | "git.status" | "project.start" | "project.stop" => json!({"name": args["project"]}),
+        "doctor" | "git.status" | "project.start" | "project.stop" | "project.editor" => json!({"name": args["project"]}),
+        "php.extensions" => json!({"version": args["version"]}),
+        "php.extension" => json!({"name": args["extension"], "enabled": args["enabled"], "version": args["version"]}),
         "doctor.fix" => json!({"name": args["project"], "id": args["id"]}),
         "runtime.install" => json!({"name": args["runtime"], "version": args["version"]}),
+        "template.show" => json!({"id": args["id"]}),
+        "template.from_project" => json!({"name": args["project"]}),
+        "template.save" => json!({"yaml": args["yaml"], "replace": args["replace"].as_bool().unwrap_or(false)}),
         "logs" => json!({"source": args["source"], "lines": args["lines"].as_u64().unwrap_or(100).min(1000)}),
         "project.create" => json!({
             "name": args["name"], "template": args["template"], "php": args["php"], "server": null, "ssl": true,
@@ -345,8 +408,17 @@ mod tests {
     #[tokio::test]
     async fn serves_over_http() {
         use tokio::io::AsyncReadExt;
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        start_http(port, "secret-token".into()).await.unwrap();
+        // A free port can be taken by a test running alongside between finding it and
+        // binding it (macOS CI hit that): try another.
+        let mut port = 0;
+        for _ in 0..5 {
+            port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            if start_http(port, "secret-token".into()).await.is_ok() {
+                break;
+            }
+            port = 0;
+        }
+        assert_ne!(port, 0, "no free port for the MCP server");
         async fn post(port: u16, body: &str, auth: Option<&str>, origin: Option<&str>) -> (u16, String) {
             let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             let crlf = "\r\n";

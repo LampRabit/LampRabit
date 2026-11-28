@@ -17,6 +17,9 @@ pub struct PortOwner {
     pub note: Option<String>,
     /// Whether LampRabit may offer to stop it (never system processes).
     pub stoppable: bool,
+    /// The Windows service it runs as (another stack's Apache or MySQL, IIS): stopping the
+    /// process isn't enough, Windows would start it again.
+    pub service: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -58,14 +61,12 @@ pub async fn port_owner(port: u16) -> Option<PortOwner> {
         unix_owner(port).await?
     };
     let lower = name.to_lowercase();
-    let system = pid == 0
-        || pid == 4
-        || lower == "system"
-        || lower == "svchost.exe"
-        || pid == std::process::id();
+    // PID 4 (Windows' http.sys) can be stopped: as the HTTP service, with admin approval.
+    let system = pid == 0 || lower == "svchost.exe" || pid == std::process::id();
     Some(PortOwner {
         note: owner_note(pid, &lower),
         stoppable: !system,
+        service: crate::overrides::service_for(pid).await,
         pid,
         name,
     })

@@ -5,10 +5,14 @@ use crate::*;
 /// Creates a project in www/ from a template and returns its URL. Progress is streamed as
 /// `project-progress` events; a failed project is removed so it can be retried.
 #[tauri::command]
-pub(crate) async fn create_project(app: AppHandle, state: State<'_, AppState>, request: projects::NewProject) -> Result<CreatedProject> {
-    let (_, layout) = state.snapshot().await;
+pub(crate) async fn create_project(app: AppHandle, state: State<'_, AppState>, mut request: projects::NewProject) -> Result<CreatedProject> {
+    let (settings, layout) = state.snapshot().await;
     projects::validate(&request, &layout)?;
     let (template, source) = templates::find(&layout, &request.template)?;
+    // Decided once, so every step (start, create, .env) uses the same server.
+    if request.database.is_some() && request.engine.is_none() {
+        request.engine = projects::pick_engine(&settings, &template.engines);
+    }
     let name = request.name.trim().to_string();
     state
         .update_settings(|s| {
@@ -28,7 +32,10 @@ pub(crate) async fn create_project(app: AppHandle, state: State<'_, AppState>, r
         let creates_database = template.steps.iter().any(|s| matches!(s.action, templates::Action::CreateDatabase(_)));
         if request.database.is_some() && creates_database {
             use templates::DbEngine;
-            let engine = projects::engine(&settings, &request).ok_or_else(|| Error::msg("Install MariaDB, MySQL or PostgreSQL first (Services)."))?;
+            let engine = projects::engine(&settings, &request).ok_or_else(|| {
+                let names: Vec<&str> = template.engines.iter().map(|e| e.label()).collect();
+                Error::msg(format!("{} projects need {} for their database: install one in Services.", template.name, names.join(" or ")))
+            })?;
             if !template.engines.contains(&engine) {
                 let supported: Vec<&str> = template.engines.iter().map(|e| e.label()).collect();
                 return Err(Error::msg(format!("{} projects can use {}, not {}.", template.name, supported.join(" or "), engine.label())));
@@ -51,10 +58,10 @@ pub(crate) async fn create_project(app: AppHandle, state: State<'_, AppState>, r
             // The process is up before it accepts connections.
             for _ in 0..30 {
                 let probe = match engine {
-                    DbEngine::Postgres => diagnose::probe_postgres(settings.ports.postgres).await,
+                    DbEngine::Postgres => diagnose::probe_postgres(settings.ports.service("postgres.postgres")).await,
                     DbEngine::Mongodb | DbEngine::Sqlite => diagnose::Probe::Ok,
-                    DbEngine::Mysql => diagnose::probe_mysql(settings.ports.mysql_server).await,
-                    DbEngine::Mariadb => diagnose::probe_mysql(settings.ports.mysql).await,
+                    DbEngine::Mysql => diagnose::probe_mysql(settings.ports.service("mysql.mysql")).await,
+                    DbEngine::Mariadb => diagnose::probe_mysql(settings.ports.service("mariadb.mysql")).await,
                 };
                 if matches!(probe, diagnose::Probe::Ok) {
                     break;
@@ -203,7 +210,14 @@ pub(crate) async fn project_doctor(state: State<'_, AppState>, name: String) -> 
         let file = [".nvmrc", ".node-version"].into_iter().find(|f| dir.join(f).is_file()).map_or("its .nvmrc", |f| if f == ".nvmrc" { "its .nvmrc" } else { "its .node-version" });
         let wanted = chosen.clone().map(|v| (v, "its settings")).or_else(|| node::project_version(&dir).map(|v| (v, file)));
         doctor::NodeInput {
-            installed: node::installed_versions(),
+            // A Node on PATH that NVM doesn't list (Volta, the nodejs.org installer) counts too.
+            installed: {
+                let mut list = node::installed_versions();
+                if list.is_empty() {
+                    list.extend(node::system_node().map(|(v, _)| v));
+                }
+                list
+            },
             nvm: node::nvm_installed(),
             wanted,
             version: node::for_project(chosen.as_deref(), &dir).ok().map(|(v, _)| v),
@@ -469,4 +483,80 @@ pub(crate) async fn project_facts(state: State<'_, AppState>, name: String) -> R
         templates::find(&layout, &id).map(|(t, _)| t.name).unwrap_or(id)
     });
     Ok(ProjectFacts { facts: facts::read(&dir, site.and_then(|s| s.framework), pm.id()).await, template })
+}
+
+/// The services a project can use besides its database (Redis, Mailpit, S3 storage,
+/// search…), with whether each is already connected.
+#[tauri::command]
+pub(crate) async fn project_service_offers(state: State<'_, AppState>, name: String) -> Result<Vec<binding::Offer>> {
+    let (settings, layout) = state.snapshot().await;
+    let dir = project_dir(&layout, &name)?;
+    let framework = sites::scan(&settings, &layout).into_iter().find(|s| s.name == name).and_then(|s| s.framework);
+    Ok(binding::offers(&settings, &layout, &name, framework, Some(&dir)))
+}
+
+/// The services a new project from `template` can use: its framework's adapters.
+#[tauri::command]
+pub(crate) async fn template_service_offers(state: State<'_, AppState>, template: String, name: String) -> Result<Vec<binding::Offer>> {
+    let (settings, layout) = state.snapshot().await;
+    let name = if name.trim().is_empty() { "my-project".to_string() } else { name };
+    Ok(binding::offers(&settings, &layout, &name, Some(&template), None))
+}
+
+/// Connects a project to a service: starts it, makes the project's bucket when it's S3
+/// storage, turns on the PHP extensions the framework's client needs, writes the .env lines
+/// and adds its packages (in the background, in the project's task log). The service has to
+/// be installed first (New Project and the Overview install it). Returns the lines written.
+#[tauri::command]
+pub(crate) async fn bind_project_service(app: AppHandle, state: State<'_, AppState>, name: String, service: String) -> Result<Vec<String>> {
+    let (settings, layout) = state.snapshot().await;
+    let dir = project_dir(&layout, &name)?;
+    let site = sites::scan(&settings, &layout).into_iter().find(|s| s.name == name);
+    let framework = site.as_ref().and_then(|s| s.framework);
+    let (file, lines, adapter, m) = binding::prepare(&settings, &layout, &name, framework, &dir, &service)?;
+    let kind = ServiceKind::from_id(&m.id).ok_or_else(|| Error::msg(format!("{} isn't a service LampRabit runs.", m.name)))?;
+    if settings.versions.get(&m.id).is_none() {
+        return Err(Error::msg(format!("Install {} first (Services).", m.name)));
+    }
+    if !state.supervisor.is_running(kind).await {
+        start_service(app.clone(), state.clone(), kind).await?;
+    }
+    if matches!(m.binding.as_ref().and_then(|b| b.creates.as_ref()), Some(manifest::Creates::S3Bucket)) {
+        let env = manifest::connection(&m.id, &settings, &layout).map(|c| c.env).unwrap_or_default();
+        let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
+        let port = settings.ports.service(&format!("{}.{}", m.id, m.main_port().unwrap_or("api")));
+        let region = Some(get("AWS_DEFAULT_REGION")).filter(|r| !r.is_empty()).unwrap_or_else(|| "us-east-1".into());
+        binding::create_bucket(&state.http, port, &get("AWS_ACCESS_KEY_ID"), &get("AWS_SECRET_ACCESS_KEY"), &region, &binding::bucket_name(&name)).await?;
+    }
+    // The PHP the project runs on gets the extensions its client needs; one built into this
+    // PHP build isn't in the list and needs nothing.
+    let php = site.as_ref().filter(|s| s.language == sites::Language::Php).and_then(|s| s.php.clone().or_else(|| settings.versions.php.clone()));
+    if let (Some(php), false) = (php, adapter.php_extensions.is_empty()) {
+        let list = php_extensions(state.clone(), php.clone()).await?;
+        for ext in &adapter.php_extensions {
+            match list.iter().find(|e| e.name == *ext) {
+                Some(e) if e.enabled => {}
+                Some(e) if e.kind == "bundled" || e.installed => set_php_extension(app.clone(), state.clone(), php.clone(), ext.clone(), true).await?,
+                Some(_) => install_php_extension(app.clone(), state.clone(), php.clone(), ext.clone()).await?,
+                None => {}
+            }
+        }
+    }
+    binding::write(&dir, &file, &lines)?;
+    // Packages the project doesn't have yet.
+    let composer = std::fs::read_to_string(dir.join("composer.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let missing: Vec<&String> = adapter.composer.iter().filter(|p| composer.as_ref().is_some_and(|c| c["require"].get(p.as_str()).is_none() && c["require-dev"].get(p.as_str()).is_none())).collect();
+    if !missing.is_empty() {
+        let list: Vec<&str> = missing.iter().map(|p| p.as_str()).collect();
+        state.apps.run_command(&app, &settings, &layout, &name, &format!("Add {}'s packages", m.name), &format!("composer require {}", list.join(" "))).await?;
+    }
+    let package = std::fs::read_to_string(dir.join("package.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let missing: Vec<&str> = adapter.npm.iter().filter(|p| package.as_ref().is_some_and(|j| j["dependencies"].get(p.as_str()).is_none() && j["devDependencies"].get(p.as_str()).is_none())).map(String::as_str).collect();
+    if !missing.is_empty() {
+        let pm = settings.sites.get(&name).and_then(|s| s.app.as_ref()).and_then(|a| a.package_manager).unwrap_or_else(|| apps::detect_package_manager(&dir));
+        let add = apps::pm_commands(pm, &overrides::fresh_path())?.add;
+        state.apps.run_command(&app, &settings, &layout, &name, &format!("Add {}'s packages", m.name), &format!("{add} {}", missing.join(" "))).await?;
+    }
+    logs::system(&app, logs::Level::Info, format!("Connected {name} to {} ({})", m.name, file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()));
+    Ok(lines.iter().map(|(k, v)| format!("{k}={v}")).collect())
 }

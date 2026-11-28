@@ -54,6 +54,9 @@ pub struct NewProject {
     /// Node templates: the package manager to create and run the project with.
     #[serde(default)]
     pub package_manager: Option<crate::config::PackageManager>,
+    /// Python templates: pip (a venv), uv or conda.
+    #[serde(default)]
+    pub python_manager: Option<crate::config::PythonManager>,
 }
 
 /// What a finished template leaves for the app to save.
@@ -274,6 +277,23 @@ pub fn random_string(len: usize) -> String {
     out
 }
 
+/// The server a new project's database goes on when the request doesn't name one: the
+/// default database if it's installed and the template takes it, else the first installed
+/// server the template takes, SQLite (a file, nothing to install) last. Only looking at
+/// MariaDB and MySQL failed Laravel projects on a PostgreSQL-only setup (2026-11-28).
+pub fn pick_engine(settings: &crate::config::Settings, supported: &[crate::templates::DbEngine]) -> Option<crate::templates::DbEngine> {
+    use crate::templates::DbEngine;
+    let installed = |e: DbEngine| e == DbEngine::Sqlite || settings.versions.get(e.id()).is_some();
+    let default = match settings.default_database {
+        Database::Mariadb => DbEngine::Mariadb,
+        Database::Mysql => DbEngine::Mysql,
+    };
+    if supported.contains(&default) && installed(default) {
+        return Some(default);
+    }
+    supported.iter().copied().find(|&e| e != DbEngine::Sqlite && installed(e)).or_else(|| supported.iter().copied().find(|&e| e == DbEngine::Sqlite))
+}
+
 /// The server a project's database goes on: the one asked for, else the default database.
 pub fn engine(settings: &crate::config::Settings, req: &NewProject) -> Option<crate::templates::DbEngine> {
     use crate::templates::DbEngine;
@@ -287,7 +307,7 @@ pub fn engine(settings: &crate::config::Settings, req: &NewProject) -> Option<cr
 fn psql(ctx: &Ctx<'_>) -> Result<(PathBuf, PathBuf, Vec<String>)> {
     let version = ctx.settings.versions.get("postgres").ok_or_else(|| Error::msg("Install PostgreSQL first (Services)."))?;
     let home = ctx.layout.bin("postgres", version);
-    let args = vec!["-h".into(), "127.0.0.1".into(), "-p".into(), ctx.settings.ports.postgres.to_string(), "-U".into(), "postgres".into(), "-d".into(), "postgres".into()];
+    let args = vec!["-h".into(), "127.0.0.1".into(), "-p".into(), ctx.settings.ports.service("postgres.postgres").to_string(), "-U".into(), "postgres".into(), "-d".into(), "postgres".into()];
     Ok((home.join("bin").join(crate::layout::exe("psql")), home, args))
 }
 
@@ -418,6 +438,36 @@ pub(crate) fn set_env(path: &Path, values: &[(String, String)]) -> Result<()> {
     Ok(())
 }
 
+/// How a Python template makes its environment and adds packages, for the chosen manager:
+/// `py.venv` creates .venv, `py.add <packages>` installs into it, `venv.python` is its
+/// Python. pip and conda (through the environment's pip) keep a requirements.txt; uv keeps
+/// pyproject.toml and uv.lock, so templates write requirements.txt only `if: py != uv`.
+fn python_values(manager: crate::config::PythonManager, python: Option<&str>, project: &str, windows: bool) -> Vec<(String, String)> {
+    use crate::config::PythonManager;
+    // The active Python's major.minor, so uv and conda make the same line LampRabit runs.
+    let line = python.map(|v| v.split('.').take(2).collect::<Vec<_>>().join(".")).filter(|l| l.contains('.'));
+    // A conda environment on Windows has python.exe at its root, not in Scripts\.
+    let venv_python = match (manager, windows) {
+        (PythonManager::Conda, true) => r".venv\python.exe",
+        (_, true) => r".venv\Scripts\python.exe",
+        (_, false) => ".venv/bin/python",
+    };
+    let pip = format!("{venv_python} -m pip install --disable-pip-version-check");
+    let (create, add) = match manager {
+        PythonManager::Pip => ("python -m venv .venv".to_string(), pip),
+        PythonManager::Uv => {
+            // uv wants a valid package name; folder names can have spaces or capitals.
+            let name: String = project.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            let name = name.trim_matches('-');
+            let name = if name.is_empty() { "app" } else { name };
+            let pin = line.as_ref().map(|l| format!(" --python {l}")).unwrap_or_default();
+            (format!("uv init --bare --no-workspace --name {name}{pin}"), "uv add".to_string())
+        }
+        PythonManager::Conda => (format!("conda create --yes --quiet --prefix .venv python={} pip", line.as_deref().unwrap_or("3")), pip),
+    };
+    vec![("venv.python".into(), venv_python.into()), ("py".into(), manager.id().into()), ("py.venv".into(), create), ("py.add".into(), add)]
+}
+
 /// Values for a template's placeholders: the project, its database and Mailpit.
 fn values(ctx: &Ctx<'_>, req: &NewProject, template: &Template, url: &str, php: Option<&str>, node: Option<(&str, &crate::apps::PmCommands)>) -> Values {
     use crate::templates::DbEngine;
@@ -429,7 +479,7 @@ fn values(ctx: &Ctx<'_>, req: &NewProject, template: &Template, url: &str, php: 
     let postgres_major = ctx.settings.versions.get("postgres").and_then(|v| v.split('.').next().map(str::to_string)).unwrap_or_else(|| "18".into());
     // Laravel's connection names; Doctrine's URL schemes and charsets.
     let (connection, port, server_version, scheme, charset, user) = match engine {
-        DbEngine::Postgres => ("pgsql".to_string(), ctx.settings.ports.postgres, postgres_major, "postgresql", "utf8", "root"),
+        DbEngine::Postgres => ("pgsql".to_string(), ctx.settings.ports.service("postgres.postgres"), postgres_major, "postgresql", "utf8", "root"),
         DbEngine::Sqlite => ("sqlite".to_string(), 0, String::new(), "sqlite", "utf8", ""),
         _ => (server.id().to_string(), ctx.settings.database_port(server), server_version, "mysql", "utf8mb4", "root"),
     };
@@ -464,15 +514,17 @@ fn values(ctx: &Ctx<'_>, req: &NewProject, template: &Template, url: &str, php: 
             (_, DbEngine::Sqlite) => "sqlite",
             _ => "mysql",
         }.into()),
-        // A project's virtual environment's Python, as each OS lays it out.
-        ("venv.python".into(), if cfg!(windows) { r".venv\Scripts\python.exe".into() } else { ".venv/bin/python".into() }),
         // Maven's wrapper: a .cmd on Windows; elsewhere through sh, since zips drop the
         // executable bit.
-        ("mvnw".into(), if cfg!(windows) { "mvnw.cmd".into() } else { "sh mvnw".into() }),
+        // By path on Windows: cmd may not look in the current folder (`local_program`).
+        ("mvnw".into(), if cfg!(windows) { ".\\mvnw.cmd".into() } else { "sh mvnw".into() }),
+        ("gradlew".into(), if cfg!(windows) { ".\\gradlew.bat".into() } else { "sh gradlew".into() }),
         ("java_major".into(), ctx.settings.versions.get("java").and_then(|v| v.split('.').next().map(str::to_string)).unwrap_or_else(|| "21".into())),
         ("mail.host".into(), "127.0.0.1".into()),
-        ("mail.port".into(), ctx.settings.ports.mail_smtp.to_string()),
+        ("mail.port".into(), ctx.settings.ports.service("mailpit.smtp").to_string()),
     ]);
+    let python = ctx.settings.versions.get("python").map(String::as_str);
+    map.extend(python_values(req.python_manager.unwrap_or_default(), python, ctx.name, cfg!(windows)));
     if let Some((version, pm)) = node {
         map.extend([
             ("node_version".to_string(), version.to_string()),
@@ -586,6 +638,20 @@ async fn check_requirements(ctx: &Ctx<'_>, req: &NewProject, template: &Template
             None => return Err(Error::msg(format!("{} needs {label} {minimum} or newer. Install it on the Services page (Languages → {label}) first.", template.name))),
         }
     }
+    // uv or conda for a Python template: LampRabit's own (a command shim) or one on PATH.
+    if template.requires.python.is_some() {
+        let tool = match req.python_manager.unwrap_or_default() {
+            crate::config::PythonManager::Uv => Some(("uv", "uv")),
+            crate::config::PythonManager::Conda => Some(("conda", "Conda (Miniforge)")),
+            crate::config::PythonManager::Pip => None,
+        };
+        if let Some((program, label)) = tool
+            && !crate::apps::on_path(program, path)
+            && !has_tool(program).await
+        {
+            return Err(Error::msg(format!("{label} isn't installed. Install it on the Services page, or create the project with pip.")));
+        }
+    }
     let needs: std::collections::BTreeSet<&str> = steps.iter().flat_map(|&i| template.steps[i].needs.iter().map(String::as_str)).collect();
     for tool in needs {
         let (program, hint) = match tool {
@@ -657,6 +723,16 @@ fn extract(ctx: &Ctx<'_>, bytes: Vec<u8>, url: &str, strip: Option<&str>, dir: &
     Ok(())
 }
 
+/// On Windows, a command whose program is a file in the project (`mvnw.cmd`, `gradlew.bat`)
+/// gets `.\` in front: with NoDefaultCurrentDirectoryInExePath set (hardened systems, some
+/// tools' terminals), cmd doesn't look in the current folder, and Spring Boot's
+/// `mvnw.cmd spring-boot:run` failed as "not recognized" (2026-11-28).
+pub fn local_program(dir: &Path, command: &str) -> String {
+    let first = command.split_whitespace().next().unwrap_or_default();
+    let local = cfg!(windows) && !first.contains(['\\', '/', '"']) && first.contains('.') && dir.join(first).is_file();
+    if local { format!(".\\{command}") } else { command.to_string() }
+}
+
 /// How a template's shell command runs: cmd on Windows, sh elsewhere.
 pub fn shell(command: &str) -> (PathBuf, Vec<String>) {
     if cfg!(windows) {
@@ -700,12 +776,14 @@ pub async fn build(ctx: &Ctx<'_>, req: &NewProject, template: &Template, source:
         false => None,
     };
     let node_bin: Option<PathBuf> = node.as_ref().map(|(_, bin)| bin.clone());
-    let pm_commands = match (&node_bin, template.uses_node()) {
-        (Some(bin), true) => {
+    // The chosen package manager for Node templates and for other templates' Node steps
+    // (Laravel's frontend build).
+    let pm_commands = match &node_bin {
+        Some(bin) => {
             let path = crate::apps::node_path(bin, ctx.layout);
             Some(crate::apps::pm_commands(req.package_manager.unwrap_or_default(), &path)?)
         }
-        _ => None,
+        None => None,
     };
     let values = values(
         ctx,
@@ -783,8 +861,8 @@ pub async fn build(ctx: &Ctx<'_>, req: &NewProject, template: &Template, source:
                 run(ctx, php_bin, &full, &cwd, &path).await?;
             }
             Action::Run(command) => {
-                let (program, args) = shell(&values.render(command));
                 std::fs::create_dir_all(&cwd)?;
+                let (program, args) = shell(&local_program(&cwd, &values.render(command)));
                 run(ctx, &program, &args, &cwd, &path).await?;
             }
             Action::Download(d) => {
@@ -899,6 +977,56 @@ pub async fn build(ctx: &Ctx<'_>, req: &NewProject, template: &Template, source:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_in_the_project_is_run_by_its_path_on_windows() {
+        let dir = std::env::temp_dir().join(format!("lr-local-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("mvnw.cmd"), "").unwrap();
+        let run = |c: &str| local_program(&dir, c);
+        if cfg!(windows) {
+            assert_eq!(run("mvnw.cmd spring-boot:run"), r".\mvnw.cmd spring-boot:run");
+        } else {
+            assert_eq!(run("mvnw.cmd spring-boot:run"), "mvnw.cmd spring-boot:run");
+        }
+        // Already a path, on PATH, or not in the folder: unchanged.
+        assert_eq!(run(r".\mvnw.cmd test"), r".\mvnw.cmd test");
+        assert_eq!(run("npm run dev"), "npm run dev");
+        assert_eq!(run("gradlew.bat bootRun"), "gradlew.bat bootRun");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_project_uses_an_installed_database_server() {
+        use crate::templates::DbEngine::*;
+        let laravel = [Mariadb, Mysql, Postgres, Sqlite];
+        let mut settings = crate::config::Settings::default();
+        // Nothing installed: SQLite needs nothing; a MySQL-only template has no choice.
+        assert_eq!(pick_engine(&settings, &laravel), Some(Sqlite));
+        assert_eq!(pick_engine(&settings, &[Mariadb, Mysql]), None);
+        // The default (MariaDB) isn't installed, PostgreSQL is: the 2026-11-28 report.
+        settings.versions.set("postgres", Some("19.0.0".into()));
+        assert_eq!(pick_engine(&settings, &laravel), Some(Postgres));
+        settings.versions.set("mariadb", Some("11.8.5".into()));
+        assert_eq!(pick_engine(&settings, &laravel), Some(Mariadb), "the default wins when installed");
+        assert_eq!(pick_engine(&settings, &[Postgres]), Some(Postgres));
+    }
+
+    #[test]
+    fn python_projects_with_pip_uv_or_conda() {
+        use crate::config::PythonManager;
+        let get = |m, windows| python_values(m, Some("3.13.9"), "My Shop", windows).into_iter().collect::<BTreeMap<_, _>>();
+        let pip = get(PythonManager::Pip, true);
+        assert_eq!(pip["py.venv"], "python -m venv .venv");
+        assert_eq!(pip["py.add"], r".venv\Scripts\python.exe -m pip install --disable-pip-version-check");
+        let uv = get(PythonManager::Uv, false);
+        assert_eq!(uv["py.venv"], "uv init --bare --no-workspace --name my-shop --python 3.13");
+        assert_eq!((uv["py.add"].as_str(), uv["venv.python"].as_str(), uv["py"].as_str()), ("uv add", ".venv/bin/python", "uv"));
+        // conda's environment keeps python.exe at its root on Windows.
+        let conda = get(PythonManager::Conda, true);
+        assert_eq!(conda["py.venv"], "conda create --yes --quiet --prefix .venv python=3.13 pip");
+        assert_eq!(conda["venv.python"], r".venv\python.exe");
+    }
 
     #[test]
     fn env_files_keep_their_style_and_commented_keys() {

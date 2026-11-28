@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::{config::Settings, layout::Layout, services, shims, sites, ssl, tunnels};
 
 /// Kept: the user's projects, databases, database backups and own project templates.
-pub const KEPT: [&str; 4] = ["www", "data", "backups", "templates"];
+pub const KEPT: [&str; 5] = ["www", "data", "backups", "templates", "services"];
 /// Folders LampRabit creates under the environment root. Only these are deleted, so a root
 /// pointed at a folder that holds other things (a home folder) loses nothing else.
 pub const OWNED: [&str; 6] = ["bin", "etc", "logs", "tmp", "ssl", "shims"];
@@ -60,7 +60,18 @@ pub async fn run(layout: &Layout, config_dir: &Path) -> Report {
     if let Err(e) = shims::set_on_path(layout, false) {
         problems.push(format!("LampRabit's commands couldn't be taken off your PATH: {e}. Remove {} from it by hand.", shims::dir(layout).display()));
     }
-    let _ = tunnels::set_ngrok_token(None);
+    if let Err(e) = crate::overrides::system_path_first(layout, &shims::dir(layout), false).await {
+        problems.push(format!("{e} Remove {} from the system PATH by hand.", shims::dir(layout).display()));
+    }
+    if let Err(e) = crate::overrides::remove_defender_exclusion(layout).await {
+        problems.push(format!("{e} Remove {} from Windows Security's exclusions by hand.", layout.root().display()));
+    }
+    // Every saved ngrok authtoken leaves the system keychain too.
+    let saved = crate::config::Settings::load(&config_dir.join("settings.toml")).map(|s| s.ngrok_tokens).unwrap_or_default();
+    for token in &saved {
+        let _ = tunnels::forget_ngrok_token(&token.id);
+    }
+    tunnels::forget_old_ngrok_token();
     // AI assistants' "lamprabit" entries, and the copy of LampRabit they ran (Windows).
     problems.extend(crate::mcp_clients::remove_all());
     if let Some(dir) = crate::mcp_clients::launcher_dir().filter(|d| d.exists())

@@ -1,8 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FolderOpen, Hexagon, Search, X, Play, Puzzle, RefreshCw, RotateCw, Share2, Square, Trash2 } from "lucide-react";
+import { ExternalLink, FilePlus2, FolderOpen, Hexagon, Search, X, Play, Puzzle, RefreshCw, RotateCw, Share2, Square, Trash2 } from "lucide-react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import AddServiceDialog from "../components/AddServiceDialog";
+import NgrokTokens from "../components/NgrokTokens";
+import ConfigFiles from "../components/ConfigFiles";
 import ExtensionsDialog from "../components/ExtensionsDialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openPath } from "@tauri-apps/plugin-opener";
+import { openUrl } from "../lib/open";
 import clsx from "clsx";
 import {
   api,
@@ -10,8 +15,9 @@ import {
   type Release,
   type Requirement,
   type Runtime,
+  type ServiceFile,
 } from "../lib/api";
-import { infoFor, labelFor, meet, needsNote, unmet, useCatalog } from "../lib/catalog";
+import { infoFor, labelFor, meet, needsNote, serviceLink, unmet, useCatalog } from "../lib/catalog";
 import RequirementsDialog from "../components/RequirementsDialog";
 import { installKey, readPref, useAppStore, writePref, notifyError } from "../lib/store";
 import { toolUrl } from "../lib/tools";
@@ -22,7 +28,10 @@ import { usePageToolbar } from "../components/PageToolbar";
 import NodeCard from "../components/NodeCard";
 import ServiceSettings from "../components/ServiceSettings";
 import RelatedPanel from "../components/RelatedPanel";
+import DbClientPanel from "../components/DbClientPanel";
+import NeedsRunning from "../components/NeedsRunning";
 import BackupsPanel from "../components/BackupsPanel";
+import PgExtensionsPanel from "../components/PgExtensionsPanel";
 import { ActiveTile, AvailableList, InstalledTile, InstalledTiles, NoActiveTile, VersionsLayout } from "../components/versions";
 import { TunnelsPanel } from "../components/Tunnels";
 
@@ -43,7 +52,7 @@ type ServiceSelection = Runtime | "node" | "tunnels";
  * anything already installed. The full catalog (forty-odd entries) hid the basic path from
  * new users.
  */
-const ESSENTIALS: ServiceSelection[] = ["apache", "nginx", "php", "composer", "node", "git", "mariadb", "mysql", "mailpit", "redis", "phpmyadmin"];
+const ESSENTIALS: ServiceSelection[] = ["apache", "nginx", "php", "composer", "node", "git", "mariadb", "mysql", "mailpit", "redis", "karotx", "phpmyadmin"];
 
 export default function Services() {
   const [selected, setSelected] = useState<ServiceSelection>("apache");
@@ -60,6 +69,15 @@ export default function Services() {
     writePref("services-scope", v);
   };
   const [filter, setFilter] = useState("");
+  // Opened on one service from elsewhere (the command palette): show it, even outside Essentials.
+  const serviceFocus = useAppStore((s) => s.serviceFocus);
+  useEffect(() => {
+    if (!serviceFocus) return;
+    setSelected(serviceFocus as ServiceSelection);
+    if (!ESSENTIALS.includes(serviceFocus as ServiceSelection)) setScope("all");
+    setFilter("");
+    useAppStore.getState().openService(null);
+  }, [serviceFocus]);
   const allGroups = catalog.data?.groups ?? [];
   // Essentials keeps what's installed too, so nothing in use disappears from the list.
   const groups = allGroups
@@ -67,7 +85,7 @@ export default function Services() {
       ...g,
       items: (g.items as ServiceSelection[]).filter((item) => {
         const q = filter.trim().toLowerCase();
-        if (q) return `${item} ${labelFor(catalog.data, item)} ${g.title}`.toLowerCase().includes(q);
+        if (q) return `${item} ${labelFor(catalog.data, item)} ${g.title} ${infoFor(catalog.data, item)?.keywords?.join(" ") ?? ""}`.toLowerCase().includes(q);
         return scope === "all" || ESSENTIALS.includes(item) || (item !== "node" && item !== "tunnels" && (find(item)?.versions.length ?? 0) > 0);
       }),
     }))
@@ -77,6 +95,7 @@ export default function Services() {
   const selectedGroup = allGroups.find((g) => g.items.includes(selected));
   const isRuntime = selected !== "node" && selected !== "tunnels";
   const runtime = isRuntime ? selected as Runtime : null;
+  const backup = (["sqlite", "mariadb", "mysql", "postgres", "mongodb"] as const).find((e) => e === runtime);
 
   let openUrl: string | undefined;
   let note: string | undefined;
@@ -87,15 +106,12 @@ export default function Services() {
   } else if (runtime === "mongodb" && find("mongodb")?.active && !find("mongosh")?.active) {
     note = "Install mongosh too: the MongoDB shell, which also lets LampRabit stop MongoDB cleanly.";
   }
-  if (runtime === "mailpit" || runtime === "phpmyadmin" || runtime === "adminer" || runtime === "phpredisadmin" || runtime === "phppgadmin" || runtime === "pgadmin" || runtime === "neo4j") {
-    openUrl = toolUrl(runtime, sites.data, settings.data?.ports.mailUi, runtime === "neo4j" ? settings.data?.ports.neo4jHttp : settings.data?.ports.pgadmin);
+  // The PHP tools are folders the web server serves; services link to their own page.
+  if (runtime === "phpmyadmin" || runtime === "adminer" || runtime === "phpredisadmin" || runtime === "phppgadmin") {
+    openUrl = toolUrl(runtime, sites.data, settings.data?.ports.services["mailpit.ui"]);
+  } else if (runtime) {
+    openUrl = serviceLink(infoFor(catalog.data, runtime), sites.data, settings.data)?.url;
   }
-  if (runtime === "clickhouse") openUrl = settings.data ? `http://localhost:${settings.data.ports.clickhouseHttp}/play` : undefined;
-  if (runtime === "meilisearch") openUrl = settings.data ? `http://localhost:${settings.data.ports.meilisearch}/` : undefined;
-  if (runtime === "rustfs") openUrl = settings.data ? `http://localhost:${settings.data.ports.rustfsConsole}/` : undefined;
-  if (runtime === "minio") openUrl = settings.data ? `http://localhost:${settings.data.ports.minioConsole}/` : undefined;
-  if (runtime === "rabbitmq") openUrl = settings.data ? `http://localhost:${settings.data.ports.rabbitmqManagement}/` : undefined;
-  if (runtime === "n8n") openUrl = toolUrl("n8n", sites.data, settings.data?.ports.mailUi, settings.data?.ports.n8n);
 
 
   const status = (item: ServiceSelection) => {
@@ -115,12 +131,43 @@ export default function Services() {
   const icon = (item: ServiceSelection) =>
     item === "node" ? <Hexagon size={16} strokeWidth={1.75} /> : item === "tunnels" ? <Share2 size={16} strokeWidth={1.75} /> : tileFor(item).icon(16);
   const iconClass = (item: ServiceSelection) =>
-    item === "node" ? "bg-lime-600/10 text-lime-600" : item === "tunnels" ? "bg-violet-500/10 text-violet-600" : tileFor(item).className;
+    tileFor(item).className;
   const itemLabel = (item: ServiceSelection) => (item === "tunnels" ? "Active tunnels" : labelFor(catalog.data, item));
+
+  const queryClient = useQueryClient();
+  const notify = useAppStore((s) => s.notify);
+  const [adding, setAdding] = useState<{ path: string; file: ServiceFile } | null>(null);
+  const chooseServiceFile = async () => {
+    const path = await openDialog({ title: "Choose a service file", filters: [{ name: "Service file", extensions: ["yaml", "yml"] }] });
+    if (typeof path !== "string") return;
+    try {
+      setAdding({ path, file: await api.inspectServiceFile(path) });
+    } catch (e) {
+      notifyError(e);
+    }
+  };
+  const refreshServices = () => {
+    for (const key of ["runtime-info", "installed", "services", "settings", "sites"]) queryClient.invalidateQueries({ queryKey: [key] });
+  };
+  const removeService = useMutation({
+    mutationFn: (id: string) => api.removeLocalService(id),
+    onSuccess: (_, id) => {
+      notify("info", `${labelFor(catalog.data, id)} removed`);
+      setSelected("apache");
+      refreshServices();
+    },
+    onError: notifyError,
+  });
+  const [confirmRemoveService, setConfirmRemoveService] = useState<string | null>(null);
 
   usePageToolbar("services", {
     title: "Services",
-    subtitle: "Choose a service to manage its versions, settings, and tools.",
+    subtitle: "Versions, settings and tools for each service",
+    actions: (
+      <Button size="sm" variant="ghost" onClick={chooseServiceFile} title="Add a service from its service.yaml file">
+        <FilePlus2 size={14} /> Add a service
+      </Button>
+    ),
   });
 
   return (
@@ -165,7 +212,7 @@ export default function Services() {
           <div className="space-y-6">
             {groups.map((group) => (
               <section key={group.id} aria-labelledby={`service-group-${group.id}`}>
-                <h2 id={`service-group-${group.id}`} className="px-3 pb-2 text-xs font-bold tracking-wider text-muted uppercase">{group.title}</h2>
+                <h2 id={`service-group-${group.id}`} className="px-3 pb-2 text-xs font-medium text-muted">{group.title}</h2>
                 <ul className="space-y-0.5">
                   {(group.items as ServiceSelection[]).map((item) => (
                     <li key={item}>
@@ -194,7 +241,7 @@ export default function Services() {
 
         <section aria-label="Service details" className="min-w-0">
           <div className="mb-4 lg:hidden">
-            <label className="block text-xs font-bold text-muted uppercase" htmlFor="service-picker">Service</label>
+            <label className="block text-xs font-medium text-muted" htmlFor="service-picker">Service</label>
             <select id="service-picker" value={selected} onChange={(e) => setSelected(e.target.value as ServiceSelection)} className="mt-1 h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm">
               {allGroups.map((group) => <optgroup key={group.id} label={group.title}>{(group.items as ServiceSelection[]).map((item) => <option key={item} value={item}>{itemLabel(item)}</option>)}</optgroup>)}
             </select>
@@ -220,13 +267,50 @@ export default function Services() {
               }
             />
           ) : selected === "node" ? <NodeCard /> : <TunnelsPanel />}
+          {runtime && <NeedsRunning key={`needs-${runtime}`} runtime={runtime} installed={installed.data} />}
           {runtime && <RelatedPanel key={`related-${runtime}`} runtime={runtime} installed={installed.data} onSelect={setSelected} />}
+          {runtime && <DbClientPanel key={`clients-${runtime}`} runtime={runtime} installed={installed.data} onSelect={setSelected} />}
           {runtime && <ServiceSettings key={`settings-${runtime}`} runtime={runtime} />}
+          {runtime && services.data?.some((s) => s.kind === runtime) && <ConfigFiles key={`config-${runtime}`} kind={runtime} docs={infoFor(catalog.data, runtime)?.docs ?? null} />}
           {/* SQLite databases are project files: they can be backed up without the shell installed. */}
-          {(runtime === "sqlite" || ((runtime === "mariadb" || runtime === "mysql" || runtime === "postgres" || runtime === "mongodb") && find(runtime)?.active)) && <BackupsPanel key={`backups-${runtime}`} engine={runtime} />}
+          {runtime === "postgres" && find("postgres")?.active && <PgExtensionsPanel />}
+          {runtime === "ngrok" && <NgrokTokens key="ngrok-tokens" onServicesPage />}
+          {backup && (backup === "sqlite" || find(backup)?.active) && <BackupsPanel key={`backups-${backup}`} engine={backup} />}
           {selected === "tunnels" && <p className="mt-3 text-xs text-muted">Share a project from Sites or use this panel to share any local port.</p>}
+          {runtime && infoFor(catalog.data, runtime)?.local && (
+            <Card className="mt-4 flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <p className="text-sm text-muted">You added this service from a file. Removing it keeps its data folder.</p>
+              {confirmRemoveService === runtime ? (
+                <span className="flex gap-2">
+                  <Button size="sm" variant="danger" onClick={() => removeService.mutate(runtime, { onSettled: () => setConfirmRemoveService(null) })} disabled={removeService.isPending} autoFocus>
+                    <Trash2 size={13} /> Remove service
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setConfirmRemoveService(null)} disabled={removeService.isPending}>
+                    Cancel
+                  </Button>
+                </span>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => setConfirmRemoveService(runtime)}>
+                  <Trash2 size={13} /> Remove service
+                </Button>
+              )}
+            </Card>
+          )}
         </section>
       </div>
+      {adding && (
+        <AddServiceDialog
+          path={adding.path}
+          file={adding.file}
+          onClose={() => setAdding(null)}
+          onAdded={(id) => {
+            setAdding(null);
+            notify("info", `${adding.file.review.name} ${adding.file.replaces ? "updated" : "added"}`);
+            refreshServices();
+            setSelected(id);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -254,6 +338,13 @@ function RuntimeCard({
   const notify = useAppStore((s) => s.notify);
   const installs = useAppStore((s) => s.installs);
   const [extOpen, setExtOpen] = useState(false);
+  // Asked for from the command palette.
+  const extensionsFocus = useAppStore((s) => s.extensionsFocus);
+  useEffect(() => {
+    if (!extensionsFocus || runtime !== "php") return;
+    setExtOpen(true);
+    useAppStore.getState().openExtensions(false);
+  }, [extensionsFocus, runtime]);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const catalogInfo = useCatalog();
   const info = infoFor(catalogInfo.data, runtime);
@@ -349,7 +440,7 @@ function RuntimeCard({
       <div className="flex flex-wrap items-center gap-4 border-b border-line px-5 py-4">
         <IconTile className={tileFor(runtime).className}>{tileFor(runtime).icon(22)}</IconTile>
         <div className="min-w-0 flex-1 basis-60">
-          <h3 className="text-lg font-bold tracking-tight">{label}</h3>
+          <h3 className="text-lg font-medium tracking-tight">{label}</h3>
           <p className="text-sm text-muted">
             {info ? `${info.blurb} · ${info.source}` : null}
           </p>
@@ -361,9 +452,9 @@ function RuntimeCard({
           {service && service.installed && (
             service.state === "running" ? (
               <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-text">
+                <span className="mr-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-fg">
                   <span className="size-1.5 rounded-full bg-ok" />
-                  Running{service.port ? ` :${service.port}` : ""}
+                  Running{service.port ? <span className="font-mono text-muted tabular-nums">:{service.port}</span> : null}
                 </span>
                 <Button size="sm" onClick={() => stopService.mutate()} disabled={serviceBusy} aria-label={`Stop ${label}`} title="Stop service">
                   <Square size={11} className="fill-current" /> Stop
@@ -429,7 +520,7 @@ function RuntimeCard({
                   {update(active) && !progressOf(update(active)!.release.version) && (
                     <button
                       onClick={() => checkAndInstall.mutate(update(active)!.release)}
-                      className="text-left font-semibold text-accent-text hover:underline"
+                      className="text-left font-medium text-accent-text hover:underline"
                       title="Installs alongside; switch to it when you're ready"
                     >
                       ↑ {update(active)!.release.version} available, install it
@@ -515,7 +606,7 @@ function SystemOllamaCard({ path }: { path: string }) {
       <div className="flex flex-wrap items-center gap-4 px-5 py-4">
         <IconTile className={runtimeTiles.ollama.className}>{runtimeTiles.ollama.icon(22)}</IconTile>
         <div className="min-w-0 flex-1 basis-60">
-          <h3 className="text-lg font-bold tracking-tight">Ollama</h3>
+          <h3 className="text-lg font-medium tracking-tight">Ollama</h3>
           <p className="text-sm text-muted">Using the Ollama installed on this computer, with the models you already have.</p>
           <p className="mt-1 truncate font-mono text-xs text-muted" title={path}>
             {path}

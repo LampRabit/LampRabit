@@ -17,18 +17,30 @@ Usage: lamprabit <command> [arguments] [--json] [--no-launch] [--yes] [--dry-run
   service start|stop|restart <id>
   start [<profile>]              Start what is installed (not the heavy services), or a profile
   stop                           Stop every service
+  restart                        Restart the running services
   profiles                       Stack profiles
 
   projects                       Projects in www, with their domains
   project start|stop <name>      A project's dev server
   project open <name>            Open its site in the browser
+  project edit <name>            Open it in your editor (Settings > General)
+  terminal [<project>]           A terminal in the project (or www), with LampRabit's commands
   project create <name> --template <id> [--php <version>] [--database <name>]
   templates                      Project templates
+  template show <id>             A template's YAML (yours or built-in), to start a new one from
+  template example               The annotated example: every step and placeholder
+  template from <project>        Draft a template that recreates a project's setup
+  template save <file.yaml> [--replace]
+                                 Check a template and add it to your templates (- reads stdin)
 
   runtimes [--available <id>]    Installed runtimes, or what <id> can install
   runtime install <id> [version] Download and use it (a line like 8.4 picks its newest)
   runtime use <id> <version>     Switch the version in use
   runtime remove <id> <version>  Delete a version (asks for --yes)
+  php extensions [--php <version>]
+                                 PHP's extensions and which are on (the active PHP by default)
+  php enable|disable <extension> [--php <version>]
+                                 Turn one on (downloading it when needed) or off
 
   logs [--source <id>] [--lines N] [--follow]
                                  Recent log lines (source: a service id, system, php,
@@ -37,7 +49,10 @@ Usage: lamprabit <command> [arguments] [--json] [--no-launch] [--yes] [--dry-run
                                  What stands between a project and working; --dry-run
                                  shows what the fixes would do without running them
   git <project>                  Branch, changes and remotes
+  service check <file>           Check a service file (service.yaml) and say what it does
+  service try <file>             Install, start, check and stop it in a throwaway folder
   config [key.path]              Settings, or one value (ports.http)
+  files                          Every config file: services, php.ini, Composer, hosts
   mcp                            Run the MCP server on stdin/stdout, for AI assistants
 
   --json       Print the answer as JSON
@@ -66,6 +81,7 @@ fn parse(raw: Vec<String>) -> Args {
             "--dry-run" => a.dry_run = true,
             "--follow" | "-f" => a.follow = true,
             "--fix-all" => a.options.push(("fix-all".into(), String::new())),
+            "--replace" => a.options.push(("replace".into(), String::new())),
             s if s.starts_with("--") => {
                 let key = s.trim_start_matches("--").to_string();
                 let (key, value) = match key.split_once('=') {
@@ -87,6 +103,75 @@ impl Args {
     fn word(&self, i: usize) -> Option<&str> {
         self.words.get(i).map(String::as_str)
     }
+}
+
+/// `service check <file>`: whether it's a valid manifest, and what it does. `service try
+/// <file>`: the smoke test (install with what it needs, start, health check, stop) with it,
+/// in a throwaway folder with its own settings, so the user's LampRabit is never touched.
+fn service_file(a: &Args) -> i32 {
+    let Some(file) = a.word(2) else {
+        eprintln!("lamprabit: Missing the service file (service.yaml).
+Run `lamprabit help` for the commands.");
+        return 2;
+    };
+    let review = match std::fs::read_to_string(file).map_err(crate::error::Error::from).and_then(|text| crate::manifest::parse(&text, false)) {
+        Ok(m) => m.review(),
+        Err(e) => {
+            eprintln!("lamprabit: {file}: {e}");
+            return 1;
+        }
+    };
+    if a.word(1) == Some("check") {
+        if a.json {
+            println!("{}", serde_json::to_string_pretty(&review).unwrap_or_default());
+        } else {
+            print_review(&review);
+        }
+        return 0;
+    }
+    let file = std::path::absolute(file).unwrap_or_else(|_| file.into());
+    let root = std::env::temp_dir().join(format!("lamprabit-try-{}-{}", review.id, std::process::id()));
+    println!("Trying {} in {}", review.name, root.display());
+    let child = std::env::current_exe().and_then(|exe| {
+        std::process::Command::new(exe).arg("--smoke-test").arg(&root).arg("--service").arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()
+    });
+    let mut child = match child {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("lamprabit: couldn't start the test: {e}");
+            return 1;
+        }
+    };
+    // Forwarded line by line: the Windows app has no console of its own to inherit.
+    let errors = child.stderr.take().map(|err| std::thread::spawn(move || std::io::BufRead::lines(std::io::BufReader::new(err)).map_while(Result::ok).for_each(|l| eprintln!("{l}"))));
+    if let Some(out) = child.stdout.take() {
+        std::io::BufRead::lines(std::io::BufReader::new(out)).map_while(Result::ok).for_each(|l| println!("{l}"));
+    }
+    if let Some(t) = errors {
+        let _ = t.join();
+    }
+    let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(1);
+    // A failed run keeps its folder: the report and logs in it say what went wrong.
+    if code == 0 {
+        let _ = std::fs::remove_dir_all(&root);
+    } else {
+        println!("The test folder was kept for its report and logs: {}", root.display());
+    }
+    code
+}
+
+fn print_review(r: &crate::manifest::Review) {
+    println!("{} ({}), revision {}: {}", r.name, r.id, r.revision, r.blurb);
+    if let Some(why) = &r.unavailable {
+        println!("Not available here: {why}");
+    }
+    let line = |label: &str, value: String| if !value.is_empty() { println!("{label:<14}{value}") };
+    line("Downloads:", r.downloads.clone().unwrap_or_default());
+    line("Checked with:", r.checksum.clone().unwrap_or_default());
+    line("Runs:", r.program.iter().cloned().chain(r.args.iter().cloned()).collect::<Vec<_>>().join(" "));
+    line("Ports:", r.ports.iter().map(|(l, p)| format!("{l} {p}")).collect::<Vec<_>>().join(", "));
+    line("Writes:", r.files.join(", "));
+    line("Needs:", r.needs.join(", "));
 }
 
 enum Failure {
@@ -114,6 +199,10 @@ pub fn main(raw: Vec<String>) -> i32 {
             return 1;
         }
     };
+    // Service authors' commands work on a file, whether or not LampRabit is running.
+    if args.word(0) == Some("service") && matches!(args.word(1), Some("check" | "try")) {
+        return service_file(&args);
+    }
     if args.word(0) == Some("mcp") {
         return runtime.block_on(crate::mcp::serve(args.launch));
     }
@@ -152,11 +241,17 @@ async fn run(a: &Args) -> Result<(), Failure> {
         ("start", None) => ("start_all", json!({}), print_problems),
         ("start", Some(profile)) => ("profile.start", json!({"name": profile}), print_problems),
         ("stop", _) => ("stop_all", json!({}), print_done),
+        ("restart", _) => ("restart_running", json!({}), print_restarted),
+        ("terminal", project) => ("terminal", json!({"name": project}), print_done),
+        ("files", _) => ("files", json!({}), print_files),
+        ("php", Some("extensions")) => ("php.extensions", json!({"version": a.opt("php")}), print_extensions),
+        ("php", Some(verb @ ("enable" | "disable"))) => ("php.extension", json!({"name": need(2, "the extension's name (lamprabit php extensions lists them)")?, "enabled": verb == "enable", "version": a.opt("php")}), print_value),
         ("profiles", _) => ("profiles", json!({}), print_profiles),
         ("projects", _) => ("projects", json!({}), print_projects),
         ("project", Some("start")) => ("project.start", json!({"name": need(2, "the project's name")?}), print_done),
         ("project", Some("stop")) => ("project.stop", json!({"name": need(2, "the project's name")?}), print_done),
         ("project", Some("open")) => ("project.open", json!({"name": need(2, "the project's name")?}), print_value),
+        ("project", Some("edit")) => ("project.editor", json!({"name": need(2, "the project's name")?}), print_done),
         ("project", Some("create")) => {
             let name = need(2, "the new project's name")?;
             let template = a.opt("template").ok_or_else(|| Failure::Usage("Name a template with --template <id> (lamprabit templates lists them).".into()))?;
@@ -167,6 +262,20 @@ async fn run(a: &Args) -> Result<(), Failure> {
             ("project.create", req, print_value)
         }
         ("templates", _) => ("templates", json!({}), print_templates),
+        ("template", Some("show")) => ("template.show", json!({"id": need(2, "the template id (lamprabit templates lists them)")?}), print_value),
+        ("template", Some("example")) => ("template.example", json!({}), print_value),
+        ("template", Some("from")) => ("template.from_project", json!({"name": need(2, "the project's name")?}), print_value),
+        ("template", Some("save")) => {
+            let file = need(2, "the template file (or - for stdin)")?;
+            let yaml = if file == "-" {
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map_err(|e| Failure::Failed(format!("Couldn't read stdin: {e}")))?;
+                text
+            } else {
+                std::fs::read_to_string(&file).map_err(|e| Failure::Failed(format!("Couldn't read {file}: {e}")))?
+            };
+            ("template.save", json!({"yaml": yaml, "replace": a.opt("replace").is_some()}), print_saved_template)
+        }
         ("runtimes", _) => match a.opt("available") {
             Some(id) => ("runtime.available", json!({"name": id}), print_releases),
             None => ("runtimes", json!({}), print_runtimes),
@@ -187,7 +296,7 @@ async fn run(a: &Args) -> Result<(), Failure> {
         (other, _) => return Err(Failure::Usage(format!("Unknown command \"{other}\"."))),
     };
     // A dry run of a change says what it would send, and stops.
-    let changes = !matches!(cmd, "status" | "services" | "profiles" | "projects" | "templates" | "runtimes" | "runtime.available" | "logs" | "doctor" | "git.status" | "config");
+    let changes = !matches!(cmd, "status" | "services" | "profiles" | "projects" | "templates" | "template.show" | "template.example" | "template.from_project" | "runtimes" | "runtime.available" | "logs" | "doctor" | "git.status" | "config" | "files" | "php.extensions");
     if a.dry_run && changes {
         println!("Would run {cmd} with {req}");
         return Ok(());
@@ -252,6 +361,10 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 
+fn print_saved_template(v: &Value) {
+    println!("Saved template {}. It's in New project now; `lamprabit project create <name> --template {}` uses it.", v.as_str().unwrap_or_default(), v.as_str().unwrap_or_default());
+}
+
 fn print_value(v: &Value) {
     match v {
         Value::String(s) => println!("{s}"),
@@ -262,6 +375,31 @@ fn print_value(v: &Value) {
 
 fn print_done(_: &Value) {
     println!("Done.");
+}
+
+fn print_restarted(v: &Value) {
+    let problems = v.as_array().cloned().unwrap_or_default();
+    if problems.is_empty() {
+        println!("Restarted.");
+    }
+    for p in problems {
+        println!("! {}", p.as_str().unwrap_or_default());
+    }
+}
+
+fn print_files(v: &Value) {
+    for f in v.as_array().into_iter().flatten() {
+        let missing = if f["exists"].as_bool() == Some(true) { "" } else { "  (not written yet)" };
+        println!("  {:<16} {:<16} {}{missing}", s(f, "owner"), s(f, "label"), s(f, "path"));
+    }
+}
+
+fn print_extensions(v: &Value) {
+    println!("PHP {}", s(v, "version"));
+    for e in v["extensions"].as_array().into_iter().flatten() {
+        let state = if e["enabled"].as_bool() == Some(true) { "on" } else if e["installed"].as_bool() == Some(true) { "off" } else { "available" };
+        println!("  {:<18} {:<10} {}", s(e, "name"), state, e["description"].as_str().unwrap_or_default());
+    }
 }
 
 fn print_problems(v: &Value) {

@@ -2,52 +2,14 @@
 
 use crate::*;
 
-/// Services that load the given runtime and must restart when it changes.
-pub(crate) fn dependents(runtime: Runtime) -> &'static [ServiceKind] {
-    match runtime {
-        Runtime::Apache => &[ServiceKind::Apache],
-        Runtime::Nginx => &[ServiceKind::Nginx],
-        Runtime::Caddy => &[ServiceKind::Caddy],
-        Runtime::Frankenphp => &[ServiceKind::Frankenphp],
-        Runtime::Tomcat => &[ServiceKind::Tomcat],
-        Runtime::Postgres => &[ServiceKind::Postgres],
-        Runtime::Pgadmin => &[ServiceKind::Pgadmin],
-        Runtime::Mongodb => &[ServiceKind::Mongodb],
-        // The shell runs from the terminal; MongoDB uses it only to shut down.
-        Runtime::Mongosh => &[],
-        // Command-line tools and a desktop app: nothing runs them in the background.
-        Runtime::Mongotools | Runtime::Compass | Runtime::Sqlite => &[],
-        Runtime::Clickhouse => &[ServiceKind::Clickhouse],
-        Runtime::Neo4j => &[ServiceKind::Neo4j],
-        Runtime::Meilisearch => &[ServiceKind::Meilisearch],
-        Runtime::Typesense => &[ServiceKind::Typesense],
-        Runtime::Rustfs => &[ServiceKind::Rustfs],
-        Runtime::Ollama => &[ServiceKind::Ollama],
-        Runtime::Minio => &[ServiceKind::Minio],
-        Runtime::Elasticsearch => &[ServiceKind::Elasticsearch],
-        Runtime::Opensearch => &[ServiceKind::Opensearch],
-        Runtime::N8n => &[ServiceKind::N8n],
-        Runtime::Rabbitmq | Runtime::Erlang => &[ServiceKind::Rabbitmq],
-        // Languages run from the terminal and projects' own processes.
-        Runtime::Go | Runtime::Rust | Runtime::Maven | Runtime::Gradle | Runtime::Git => &[],
-        Runtime::Bun | Runtime::Deno | Runtime::Uv | Runtime::Conda => &[],
-        // Projects run Python themselves; pgAdmin keeps the Python it was installed with.
-        Runtime::Python => &[],
-        Runtime::Phppgadmin => &ServiceKind::WEB,
-        // PHP pools are owned by the web servers; restarting them restarts PHP.
-        Runtime::Php => &ServiceKind::WEB,
-        Runtime::Mariadb => &[ServiceKind::Mariadb],
-        Runtime::Mysql => &[ServiceKind::Mysql],
-        Runtime::Mailpit => &[ServiceKind::Mailpit],
-        // Served by the primary web server through their own virtual hosts.
-        Runtime::Adminer | Runtime::Phpmyadmin | Runtime::Phpredisadmin => &ServiceKind::WEB,
-        // Tunnels start on demand; Composer runs from the terminal.
-        Runtime::Ngrok | Runtime::Cloudflared | Runtime::Composer => &[],
-        // Tomcat runs on the active Java.
-        Runtime::Java => &[ServiceKind::Tomcat, ServiceKind::Neo4j],
-        Runtime::Redis => &[ServiceKind::Redis],
-        Runtime::Memcached => &[ServiceKind::Memcached],
+/// Services that load the given runtime and must restart when it changes: a service runs
+/// its own runtime, and one that `needs` another (Tomcat and Neo4j run on Java) restarts
+/// with it. PHP and the PHP tools are served by the web servers.
+pub(crate) fn dependents(runtime: Runtime) -> Vec<ServiceKind> {
+    if matches!(runtime, Runtime::Php | Runtime::Phppgadmin | Runtime::Adminer | Runtime::Phpmyadmin | Runtime::Phpredisadmin) {
+        return ServiceKind::WEB.to_vec();
     }
+    ServiceKind::all().into_iter().filter(|k| k.id() == runtime.id() || k.manifest().needs.iter().any(|n| n.runtime == runtime.id())).collect()
 }
 
 /// Restarts whichever web servers are running, so they (and their PHP pools) pick up
@@ -95,19 +57,118 @@ pub(crate) async fn start_service(app: AppHandle, state: State<'_, AppState>, ki
     Ok(())
 }
 
-/// Services with a web UI of their own at a .test domain (n8n.test, pgadmin.test…), which
-/// the primary web server proxies.
+/// Services with a web UI of their own at a .test domain (n8n.test, pgadmin.test, a console
+/// at minio.test…), which the primary web server proxies.
 pub(crate) fn tool_domain_service(kind: ServiceKind) -> bool {
-    matches!(kind, ServiceKind::N8n | ServiceKind::Pgadmin | ServiceKind::Neo4j | ServiceKind::Mailpit)
+    let m = kind.manifest();
+    m.ui.is_some() || m.open.is_some()
 }
 
 /// Makes a just-started service's .test domain answer: the primary web server is started
 /// when it isn't running (which also brings the hosts file up to date), or reloaded when
 /// its config doesn't have the domain yet. A failure is logged; the service itself runs.
 pub(crate) async fn serve_tool_domain(app: &AppHandle, state: &AppState, kind: ServiceKind) {
-    if !tool_domain_service(kind) {
-        return;
+    if tool_domain_service(kind) {
+        serve_domains(app, state, &format!("{}'s", kind.label())).await;
     }
+}
+
+/// Before a .test address opens in the browser (a project, pgadmin.test…): the web server
+/// that answers it runs and knows the domain, and a tool's domain has its service running
+/// (KarotX for karotx.test, pgAdmin and PostgreSQL for pgadmin.test, a database for
+/// phpMyAdmin), or the browser lands on "service unavailable". Returns the services it
+/// started, so the caller can say why opening took a moment.
+#[tauri::command]
+pub(crate) async fn prepare_url(app: AppHandle, state: State<'_, AppState>, url: String) -> Result<Vec<String>> {
+    let tld = state.settings.read().await.tld.clone();
+    let host = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest).split(['/', ':', '?', '#']).next().unwrap_or_default().to_lowercase();
+    let local = host == "localhost" || host == "127.0.0.1";
+    if !host.ends_with(&format!(".{tld}")) && !local {
+        return Ok(Vec::new());
+    }
+    let (started, wait_for) = {
+        let _op = state.ops.lock().await;
+        let behind = start_behind(&app, &state, &url, &host).await;
+        serve_domains(&app, &state, &host).await;
+        behind
+    };
+    // Outside the lock: a slow service (pgAdmin) mustn't hold up everything else.
+    if let Some(port) = wait_for {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(45);
+        while tokio::time::Instant::now() < deadline && std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), std::time::Duration::from_millis(200)).is_err() {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        }
+    }
+    Ok(started)
+}
+
+/// What a tool's domain needs running, from the tool's own service and its manifest's
+/// `needs:` (pgAdmin: PostgreSQL) to the database a PHP client opens. Installed services that
+/// are stopped get started; returns their names and the port to wait for when the tool is
+/// its own web server.
+async fn start_behind(app: &AppHandle, state: &AppState, url: &str, host: &str) -> (Vec<String>, Option<u16>) {
+    let (settings, layout) = state.snapshot().await;
+    // Without the hosts file a tool opens at localhost:<its port>/ or localhost/<tool>/.
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let port: Option<u16> = rest.split(['/', '?', '#']).next().and_then(|h| h.rsplit_once(':')).and_then(|(_, p)| p.parse().ok());
+    let first = rest.split_once('/').map(|(_, p)| p.split(['/', '?', '#']).next().unwrap_or_default()).unwrap_or_default();
+    let proxy_port = |t: &sites::Site| t.proxy.as_deref().and_then(|p| p.trim_end_matches('/').rsplit(':').next()?.parse::<u16>().ok());
+    let local = host == "localhost" || host == "127.0.0.1";
+    let Some(tool) = sites::tools(&settings, &layout)
+        .into_iter()
+        .find(|t| t.domain == host || (local && (port.is_some() && proxy_port(t) == port || port.is_none() && t.proxy.is_none() && first == t.name)))
+    else {
+        return (Vec::new(), None);
+    };
+    let mut wanted: Vec<ServiceKind> = Vec::new();
+    match ServiceKind::from_id(&tool.name) {
+        Some(kind) => {
+            wanted.extend(kind.manifest().needs.iter().filter_map(|n| ServiceKind::from_id(&n.runtime)));
+            wanted.push(kind);
+        }
+        // The PHP clients are served by the web server; they need a database to show.
+        None => {
+            let dbs: Vec<&str> = match tool.name.as_str() {
+                "phpmyadmin" | "adminer" => vec![settings.default_database.id(), settings.default_database.other().id()],
+                "phppgadmin" => vec!["postgres"],
+                "phpredisadmin" => vec!["redis"],
+                _ => vec![],
+            };
+            let kinds: Vec<ServiceKind> = dbs.into_iter().filter_map(ServiceKind::from_id).collect();
+            let mut any_up = false;
+            for &k in &kinds {
+                any_up |= state.supervisor.is_running(k).await;
+            }
+            if !any_up {
+                wanted.extend(kinds);
+            }
+        }
+    }
+    let services = state.supervisor.list(&settings, &layout).await;
+    let mut started = Vec::new();
+    let mut one_db = false;
+    for kind in wanted {
+        let installed = services.iter().any(|s| s.kind == kind && s.installed);
+        // One of the PHP clients' databases is enough (the default one when it's installed).
+        let db_client = ServiceKind::from_id(&tool.name).is_none();
+        if !installed || state.supervisor.is_running(kind).await || (db_client && one_db) {
+            continue;
+        }
+        logs::system(app, logs::Level::Info, format!("Starting {} so {host} opens", kind.label()));
+        match state.supervisor.start(app, kind, &settings, &layout).await {
+            Ok(()) => {
+                started.push(kind.label().to_string());
+                one_db = true;
+            }
+            Err(e) => logs::system(app, logs::Level::Warn, format!("{host} may not work: {} didn't start: {e}", kind.label())),
+        }
+    }
+    (started, proxy_port(&tool).filter(|_| ServiceKind::from_id(&tool.name).is_some()))
+}
+
+/// Starts the primary web server, or reloads it when its config lacks a domain. `who` names
+/// the address in the log ("pgAdmin's", "shop.test").
+async fn serve_domains(app: &AppHandle, state: &AppState, who: &str) {
     let (settings, layout) = state.snapshot().await;
     let web = server_kind(settings.primary_server());
     let result = if !state.supervisor.is_running(web).await {
@@ -115,7 +176,7 @@ pub(crate) async fn serve_tool_domain(app: &AppHandle, state: &AppState, kind: S
         if !installed {
             return;
         }
-        logs::system(app, logs::Level::Info, format!("Starting {} so {}'s .test address works", web.label(), kind.label()));
+        logs::system(app, logs::Level::Info, format!("Starting {} so {who} address works", web.label()));
         state.supervisor.start(app, web, &settings, &layout).await
     } else {
         let served = sites::served(&settings, &layout);
@@ -137,7 +198,7 @@ pub(crate) async fn serve_tool_domain(app: &AppHandle, state: &AppState, kind: S
         }
     };
     if let Err(e) = result {
-        logs::system(app, logs::Level::Warn, format!("{}'s .test address may not work yet: {e}", kind.label()));
+        logs::system(app, logs::Level::Warn, format!("{who} address may not work yet: {e}"));
     }
 }
 
@@ -322,6 +383,168 @@ pub(crate) async fn service_usage(state: State<'_, AppState>) -> Result<Vec<Usag
     Ok(out)
 }
 
+/// The options a service's manifest declares (`settings:`), with their values.
+#[tauri::command]
+pub(crate) async fn service_options(state: State<'_, AppState>, kind: ServiceKind) -> Result<Vec<manifest::OptionInfo>> {
+    Ok(kind.manifest().options(&*state.settings.read().await))
+}
+
+/// Changes one of them. It applies the next time the service starts; the card offers a
+/// restart when it's running.
+#[tauri::command]
+pub(crate) async fn set_service_option(state: State<'_, AppState>, kind: ServiceKind, name: String, value: String) -> Result<Vec<manifest::OptionInfo>> {
+    let mut settings = state.settings.write().await;
+    let mut next = settings.clone();
+    kind.manifest().set_option(&mut next, &name, &value)?;
+    next.save(&state.settings_path)?;
+    *settings = next;
+    Ok(kind.manifest().options(&settings))
+}
+
+/// One of a service's config files, for its card's Open / Reveal / Copy path.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ConfigFileInfo {
+    pub(crate) label: String,
+    pub(crate) path: PathBuf,
+    pub(crate) exists: bool,
+}
+
+/// Its manifest's `config_files`, or its single `config` when it lists none.
+#[tauri::command]
+pub(crate) async fn service_config_files(state: State<'_, AppState>, kind: ServiceKind) -> Result<Vec<ConfigFileInfo>> {
+    let (settings, layout) = state.snapshot().await;
+    let m = kind.manifest();
+    let ctx = manifest::Ctx::any(m, &settings, &layout);
+    let mut out = Vec::new();
+    for f in &m.config_files {
+        let path = PathBuf::from(ctx.render(&f.path)?);
+        let label = f.label.clone().unwrap_or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        out.push(ConfigFileInfo { exists: path.exists(), label, path });
+    }
+    if out.is_empty() && m.config.is_some() {
+        let path = kind.config_path(&settings, &layout);
+        out.push(ConfigFileInfo { label: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), exists: path.exists(), path });
+    }
+    Ok(out)
+}
+
+/// One config file anywhere in LampRabit, with what it belongs to: the command palette and
+/// `lamprabit files` list them all.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ConfigFileEntry {
+    pub(crate) owner: String,
+    pub(crate) label: String,
+    pub(crate) path: PathBuf,
+    pub(crate) exists: bool,
+}
+
+/// Every installed service's config files, each installed PHP version's php.ini (the active
+/// one first), Composer's global config, LampRabit's own settings and the hosts file.
+#[tauri::command]
+pub(crate) async fn all_config_files(state: State<'_, AppState>) -> Result<Vec<ConfigFileEntry>> {
+    let (settings, layout) = state.snapshot().await;
+    let mut out = Vec::new();
+    let mut add = |owner: &str, label: &str, path: PathBuf| out.push(ConfigFileEntry { owner: owner.to_string(), label: label.to_string(), exists: path.exists(), path });
+    let active = settings.versions.get("php").cloned();
+    let mut php = runtimes::installed(&layout, Runtime::Php);
+    php.sort_by_key(|v| Some(v) != active.as_ref());
+    for v in &php {
+        let etc = layout.etc("php").join(v);
+        add(&format!("PHP {v}"), "php.ini", etc.join("php.ini"));
+        if !cfg!(windows) {
+            add(&format!("PHP {v}"), "php-fpm.conf", etc.join("php-fpm.conf"));
+        }
+    }
+    add("Composer", "config.json", layout.data("composer").join("config.json"));
+    add("LampRabit", "settings.toml", state.settings_path.clone());
+    add("System", "hosts", sites::hosts_file());
+    for kind in ServiceKind::all() {
+        if settings.versions.get(kind.id()).is_none() {
+            continue;
+        }
+        for f in service_config_files(state.clone(), kind).await.unwrap_or_default() {
+            out.push(ConfigFileEntry { owner: kind.label().to_string(), label: f.label, path: f.path, exists: f.exists });
+        }
+    }
+    Ok(out)
+}
+
+/// A service file's summary for the user to approve, and whether it replaces one they added.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ServiceFile {
+    pub(crate) review: manifest::Review,
+    pub(crate) replaces: bool,
+}
+
+/// Reads and checks a service file without adding it.
+#[tauri::command]
+pub(crate) async fn inspect_service_file(path: PathBuf) -> Result<ServiceFile> {
+    let text = std::fs::read_to_string(&path).map_err(|e| Error::msg(format!("Couldn't read {}: {e}", path.display())))?;
+    let m = manifest::parse(&text, false)?;
+    Ok(ServiceFile { replaces: manifest::extras().iter().any(|e| e.id == m.id), review: m.review() })
+}
+
+/// Adds (or updates) a service from a file the user reviewed: it's copied to
+/// `<root>/services/<id>/` and loaded from there on every start. Nobody has checked a local
+/// file, so it needs the user's approval, like a user template's risky steps.
+#[tauri::command]
+pub(crate) async fn add_service_file(app: AppHandle, state: State<'_, AppState>, path: PathBuf, approve: bool) -> Result<String> {
+    if !approve {
+        return Err(Error::msg("Review the service and approve it before adding it."));
+    }
+    let _op = state.ops.lock().await;
+    let text = std::fs::read_to_string(&path).map_err(|e| Error::msg(format!("Couldn't read {}: {e}", path.display())))?;
+    let m = manifest::parse(&text, false)?;
+    if let Some(kind) = ServiceKind::from_id(&m.id)
+        && state.supervisor.is_running(kind).await
+    {
+        return Err(Error::msg(format!("Stop {} before updating it.", kind.label())));
+    }
+    let (_, layout) = state.snapshot().await;
+    let folder = layout.services().join(&m.id);
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("service.yaml"), &text)?;
+    // Its icon, when it names a file next to it (a bare name: nothing outside that folder).
+    if let (Some(icon), Some(from)) = (m.icon.as_deref(), path.parent())
+        && std::path::Path::new(icon).file_name().is_some_and(|n| n == icon)
+        && from.join(icon).is_file()
+    {
+        std::fs::copy(from.join(icon), folder.join(icon))?;
+    }
+    let (id, name) = (m.id.clone(), m.name.clone());
+    manifest::register(m)?;
+    logs::system(&app, logs::Level::Info, format!("Added the service {name} from {}", path.display()));
+    Ok(id)
+}
+
+/// Removes a service the user added. Its installed versions go first (through the normal
+/// remove), so nothing is left running from a folder LampRabit no longer knows; its data
+/// folder stays, like every service's.
+#[tauri::command]
+pub(crate) async fn remove_local_service(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+    let _op = state.ops.lock().await;
+    let kind = ServiceKind::from_id(&id).filter(|k| matches!(k, ServiceKind::Plugin(_)) && !manifest::is_bundled(&id)).ok_or_else(|| Error::msg(format!("{id} isn't a service you added")))?;
+    if state.supervisor.is_running(kind).await {
+        return Err(Error::msg(format!("Stop {} before removing it.", kind.label())));
+    }
+    let (_, layout) = state.snapshot().await;
+    if std::fs::read_dir(layout.root().join("bin").join(&id)).is_ok_and(|mut d| d.next().is_some()) {
+        return Err(Error::msg(format!("Remove {}'s installed versions first.", kind.label())));
+    }
+    let label = kind.label();
+    let folder = layout.services().join(&id);
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder).map_err(|e| Error::msg(format!("Couldn't delete {}: {e}", folder.display())))?;
+    }
+    manifest::unregister(&id);
+    state.update_settings(|s| s.ports.services.retain(|k, _| !k.starts_with(&format!("{id}.")))).await?;
+    logs::system(&app, logs::Level::Info, format!("Removed the service {label}"));
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn restart_service(app: AppHandle, state: State<'_, AppState>, kind: ServiceKind) -> Result<()> {
     let _op = state.ops.lock().await;
@@ -335,8 +558,8 @@ pub(crate) async fn restart_service(app: AppHandle, state: State<'_, AppState>, 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PortStatus {
-    /// Settings key, e.g. "http" or "mailSmtp".
-    pub(crate) key: &'static str,
+    /// Settings key: a core port ("http") or a service's ("mailpit.smtp").
+    pub(crate) key: String,
     pub(crate) port: u16,
     pub(crate) free: bool,
     /// Set when one of LampRabit's own services holds the port.
@@ -349,28 +572,28 @@ pub(crate) struct PortStatus {
 pub(crate) async fn port_status(state: State<'_, AppState>) -> Result<Vec<PortStatus>> {
     let (settings, layout) = state.snapshot().await;
     let p = &settings.ports;
-    let mut ports = vec![("http", p.http), ("https", p.https), ("mysql", p.mysql), ("mysqlServer", p.mysql_server), ("mailSmtp", p.mail_smtp), ("mailUi", p.mail_ui), ("phpFpm", p.php_fpm), ("redis", p.redis), ("memcached", p.memcached), ("postgres", p.postgres), ("pgadmin", p.pgadmin), ("mongodb", p.mongodb), ("clickhouseHttp", p.clickhouse_http), ("clickhouseTcp", p.clickhouse_tcp), ("neo4jHttp", p.neo4j_http), ("neo4jBolt", p.neo4j_bolt), ("meilisearch", p.meilisearch), ("typesense", p.typesense), ("rustfs", p.rustfs), ("rustfsConsole", p.rustfs_console), ("ollama", p.ollama), ("minio", p.minio), ("minioConsole", p.minio_console), ("elasticsearch", p.elasticsearch), ("elasticsearchTransport", p.elasticsearch_transport), ("opensearch", p.opensearch), ("opensearchTransport", p.opensearch_transport), ("n8n", p.n8n), ("rabbitmq", p.rabbitmq), ("rabbitmqManagement", p.rabbitmq_management)];
+    let mut ports: Vec<(String, u16)> = vec![("http".into(), p.http), ("https".into(), p.https), ("phpFpm".into(), p.php_fpm)];
+    // Every service's ports, as `<service id>.<port name>`.
+    ports.extend(p.services.iter().map(|(k, v)| (k.clone(), *v)));
     // Servers that aren't the primary one have their own pair of ports.
     for &server in settings.web_servers.iter().skip(1) {
         let (http, https) = settings.server_ports(server);
-        ports.extend(match server {
-            config::Server::Apache => [("apacheHttp", http), ("apacheHttps", https)],
-            config::Server::Nginx => [("nginxHttp", http), ("nginxHttps", https)],
-            config::Server::Caddy => [("caddyHttp", http), ("caddyHttps", https)],
-            config::Server::Frankenphp => [("frankenphpHttp", http), ("frankenphpHttps", https)],
-        });
+        let (h, s) = match server {
+            config::Server::Apache => ("apacheHttp", "apacheHttps"),
+            config::Server::Nginx => ("nginxHttp", "nginxHttps"),
+            config::Server::Caddy => ("caddyHttp", "caddyHttps"),
+            config::Server::Frankenphp => ("frankenphpHttp", "frankenphpHttps"),
+        };
+        ports.extend([(h.into(), http), (s.into(), https)]);
     }
     if settings.server_enabled(config::Server::Caddy) {
-        ports.push(("caddyAdmin", p.caddy_admin));
+        ports.push(("caddyAdmin".into(), p.caddy_admin));
     }
     if settings.server_enabled(config::Server::Frankenphp) {
-        ports.push(("frankenphpAdmin", p.frankenphp_admin));
-    }
-    if settings.versions.get("tomcat").is_some() {
-        ports.extend([("tomcatHttp", p.tomcat_http), ("tomcatShutdown", p.tomcat_shutdown)]);
+        ports.push(("frankenphpAdmin".into(), p.frankenphp_admin));
     }
     if settings.catch_dumps {
-        ports.push(("dumps", p.dumps));
+        ports.push(("dumps".into(), p.dumps));
     }
     let mut out = Vec::new();
     for (key, port) in ports {
@@ -390,11 +613,20 @@ pub(crate) async fn port_status(state: State<'_, AppState>) -> Result<Vec<PortSt
     Ok(out)
 }
 
-/// Stops a process that is blocking a port. Refuses system processes and LampRabit's own.
+/// Stops a process that is blocking a port, asking for administrator rights when a plain
+/// kill isn't allowed. PID 4 on Windows is http.sys: its HTTP service is stopped instead.
+/// Refuses PID 0 and LampRabit's own processes.
 #[tauri::command]
 pub(crate) async fn stop_process(app: AppHandle, state: State<'_, AppState>, pid: u32) -> Result<()> {
-    if pid == 0 || pid == 4 || pid == std::process::id() || state.supervisor.pids().await.contains_key(&pid) {
+    if pid == 0 || pid == std::process::id() || state.supervisor.pids().await.contains_key(&pid) {
         return Err(Error::msg("LampRabit won't stop that process."));
+    }
+    let (_, layout) = state.snapshot().await;
+    if cfg!(windows) && pid == 4 {
+        // Also stops what is built on it (IIS, SQL Server Reporting Services…) until the next boot.
+        overrides::elevated(&layout, "net stop http /y; if ($LASTEXITCODE) { throw 'net stop http /y failed' }", "Stopping Windows' HTTP service").await?;
+        logs::system(&app, logs::Level::Info, "Stopped Windows' HTTP service (http.sys) to free its ports");
+        return Ok(());
     }
     let status = if cfg!(windows) {
         let mut cmd = tokio::process::Command::new("taskkill");
@@ -405,9 +637,19 @@ pub(crate) async fn stop_process(app: AppHandle, state: State<'_, AppState>, pid
         tokio::process::Command::new("kill").arg(pid.to_string()).status().await?
     };
     if !status.success() {
-        return Err(Error::msg(format!(
-            "Couldn't stop process {pid}. It may belong to another user or need administrator rights."
-        )));
+        // Another user's or an elevated process: the same, as administrator (one prompt).
+        if cfg!(windows) {
+            overrides::elevated(&layout, &format!("Stop-Process -Id {pid} -Force"), &format!("Stopping process {pid}")).await?;
+        } else {
+            let elevated = if cfg!(target_os = "macos") {
+                tokio::process::Command::new("osascript").args(["-e", &format!("do shell script \"kill {pid}\" with administrator privileges")]).status().await?
+            } else {
+                tokio::process::Command::new("pkexec").args(["kill", &pid.to_string()]).status().await?
+            };
+            if !elevated.success() {
+                return Err(Error::msg(format!("Couldn't stop process {pid}: administrator approval was refused or the process can't be stopped.")));
+            }
+        }
     }
     logs::system(&app, logs::Level::Info, format!("Stopped process {pid} to free its port"));
     Ok(())

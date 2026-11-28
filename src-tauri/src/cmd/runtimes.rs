@@ -115,6 +115,13 @@ pub(crate) async fn runtime_requirements(app: AppHandle, state: State<'_, AppSta
     catalog::requirements(&app, &state.http, &settings, &layout, runtime, version).await
 }
 
+/// How a new project's needs get met: `[runtime id or "node", oldest version]` pairs.
+#[tauri::command]
+pub(crate) async fn project_requirements(app: AppHandle, state: State<'_, AppState>, needs: Vec<(String, Option<String>)>) -> Result<Vec<catalog::Requirement>> {
+    let (settings, layout) = state.snapshot().await;
+    Ok(catalog::project_requirements(&app, &state.http, &settings, &layout, &needs).await)
+}
+
 /// What installing a starter stack would do, for the first-run wizard.
 #[tauri::command]
 pub(crate) async fn starter_plan(state: State<'_, AppState>, runtimes: Vec<String>) -> Result<Vec<catalog::StarterItem>> {
@@ -130,7 +137,7 @@ pub(crate) async fn runtime_catalog(state: State<'_, AppState>, runtime: Runtime
 #[tauri::command]
 pub(crate) async fn installed_runtimes(state: State<'_, AppState>) -> Result<Vec<InstalledRuntime>> {
     let (settings, layout) = state.snapshot().await;
-    Ok(Runtime::ALL
+    Ok(Runtime::all()
         .into_iter()
         .map(|runtime| InstalledRuntime {
             runtime,
@@ -154,28 +161,25 @@ pub(crate) async fn install_runtime(app: AppHandle, state: State<'_, AppState>, 
         // Some runtimes need a setup step after the download; the install isn't finished
         // (and the version isn't used) until it is.
         let setup = match release.runtime {
-            Runtime::Rust => {
-                logs::system(&app, logs::Level::Info, format!("Installing Rust {} with rustup", release.version));
-                runtimes::setup_rust(&layout, &release.version).await
-            }
-            Runtime::N8n => {
-                logs::system(&app, logs::Level::Info, "Installing n8n and its packages with npm (several minutes)");
-                runtimes::setup_n8n(&layout, &release.version).await
-            }
-            Runtime::Pgadmin => {
-                logs::system(&app, logs::Level::Info, "Installing pgAdmin's Python packages (a few minutes)");
-                let settings = state.snapshot().await.0;
-                runtimes::setup_pgadmin(&app, &settings, &layout, &release.version).await
-            }
-            Runtime::Conda => {
-                logs::system(&app, logs::Level::Info, "Running the Miniforge installer (a few minutes)");
-                runtimes::setup_conda(&layout, &release.version).await
-            }
             Runtime::Phpredisadmin => {
                 logs::system(&app, logs::Level::Info, "Adding Predis, phpRedisAdmin's Redis client");
                 runtimes::add_predis(&state.http, &layout, &release.version).await
             }
-            _ => Ok(()),
+            // A service's own install steps (its manifest's `install`).
+            _ => match manifest::get(release.runtime.id()).filter(|m| m.install.is_some()) {
+                Some(m) => {
+                    logs::system(&app, logs::Level::Info, format!("Setting up {} (a few minutes)", m.name));
+                    let settings = state.snapshot().await.0;
+                    match services::need_values(m, &settings, &layout, Some(&release.version)) {
+                        Ok(needs) => crate::setup::install(m, &settings, &layout, &release.version, &needs).await,
+                        Err(e) => {
+                            let _ = std::fs::remove_dir_all(layout.bin(release.runtime.id(), &release.version));
+                            Err(e)
+                        }
+                    }
+                }
+                None => Ok(()),
+            },
         };
         if runtimes::has_setup(release.runtime) {
             let stage = if setup.is_ok() { "done" } else { "error" };
@@ -191,6 +195,10 @@ pub(crate) async fn install_runtime(app: AppHandle, state: State<'_, AppState>, 
     }
     result?;
 
+    // A service that isn't built in gets its ports now, clear of every other service's.
+    if let Runtime::Plugin(i) = release.runtime {
+        state.update_settings(|s| manifest::extra(i).assign_ports(s, services::port_free)).await?;
+    }
     // The first installed version of a runtime becomes the active one.
     let mut activated = false;
     state
@@ -201,17 +209,20 @@ pub(crate) async fn install_runtime(app: AppHandle, state: State<'_, AppState>, 
             }
         })
         .await?;
-    // A new tool brings a domain and, for Mailpit, PHP mail settings: the primary web
-    // server picks both up on restart.
+    // A new tool brings a domain and, for Mailpit, PHP mail settings: the running web
+    // servers pick both up on restart, and the hosts file gets the domain even when none
+    // runs (phpMyAdmin answered "unavailable" until something else refreshed them). The
+    // pages then reload their site list, which holds the tool's address.
     if activated && is_tool(release.runtime) {
-        let primary = server_kind(state.snapshot().await.0.primary_server());
-        restart_if_running(&app, &state, primary).await?;
+        crate::cmd::sites::sync_sites(&app, &state).await?;
+        let _ = tauri::Emitter::emit(&app, "routes-changed", Vec::<String>::new());
     }
     Ok(())
 }
 
 pub(crate) fn is_tool(runtime: Runtime) -> bool {
-    matches!(runtime, Runtime::Mailpit | Runtime::Adminer | Runtime::Phpmyadmin | Runtime::Phpredisadmin | Runtime::Phppgadmin | Runtime::Pgadmin | Runtime::Neo4j | Runtime::N8n)
+    // The PHP tools, and services with a web interface (their manifest's `ui`).
+    matches!(runtime, Runtime::Adminer | Runtime::Phpmyadmin | Runtime::Phpredisadmin | Runtime::Phppgadmin) || manifest::get(runtime.id()).is_some_and(|m| m.ui.is_some())
 }
 
 #[tauri::command]
@@ -220,7 +231,7 @@ pub(crate) async fn remove_runtime(app: AppHandle, state: State<'_, AppState>, r
     let was_active = settings.versions.get(runtime.id()) == Some(&version);
     // Web tools are just files served by Apache, which restarts below instead of blocking.
     if was_active && !matches!(runtime, Runtime::Adminer | Runtime::Phpmyadmin | Runtime::Phpredisadmin | Runtime::Phppgadmin) {
-        for &kind in dependents(runtime) {
+        for kind in dependents(runtime) {
             if state.supervisor.is_running(kind).await {
                 return Err(Error::msg(format!("Stop {} before removing the version it is using", kind.label())));
             }
@@ -270,7 +281,7 @@ pub(crate) async fn set_active_version(
     }
 
     let mut restart = Vec::new();
-    for &kind in dependents(runtime) {
+    for kind in dependents(runtime) {
         if state.supervisor.is_running(kind).await {
             state.supervisor.stop(&app, kind).await;
             restart.push(kind);

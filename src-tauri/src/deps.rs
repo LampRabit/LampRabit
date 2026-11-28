@@ -338,8 +338,9 @@ fn berry(dir: &Path) -> bool {
 /// A project's own wrapper script (mvnw, gradlew) when it has one, else the tool's shim.
 pub fn wrapper(dir: &Path, script: &str, tool: &str) -> String {
     match (dir.join(script).exists(), cfg!(windows)) {
-        (true, true) if dir.join(format!("{script}.cmd")).exists() => format!("{script}.cmd"),
-        (true, true) if dir.join(format!("{script}.bat")).exists() => format!("{script}.bat"),
+        // By path: cmd may not look in the current folder (projects::local_program).
+        (true, true) if dir.join(format!("{script}.cmd")).exists() => format!(".\\{script}.cmd"),
+        (true, true) if dir.join(format!("{script}.bat")).exists() => format!(".\\{script}.bat"),
         (true, false) => format!("./{script}"),
         _ => tool.to_string(),
     }

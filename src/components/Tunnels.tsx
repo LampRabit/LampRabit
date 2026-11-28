@@ -1,31 +1,35 @@
 import { useEffect, useRef, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl } from "../lib/open";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, Loader2, Radio, Share2, Square } from "lucide-react";
 import clsx from "clsx";
-import { api, type Site, type Tunnel, type TunnelProvider } from "../lib/api";
+import { api, type NgrokToken, type Site, type Tunnel, type TunnelProvider } from "../lib/api";
 import { useAppStore, notifyError } from "../lib/store";
 import { Button, Card, inputClass } from "./ui";
 
-const providerLabel: Record<TunnelProvider, string> = { ngrok: "Ngrok", cloudflare: "Cloudflare" };
+const providerLabel: Record<TunnelProvider, string> = { ngrok: "Ngrok", cloudflare: "Cloudflare", "cloudflare-domain": "your domain" };
 
 export function useTunnels() {
   return useQuery({ queryKey: ["tunnels"], queryFn: api.tunnelList, refetchInterval: 10_000 });
 }
 
-/** Which tunnel tools are installed. */
-function useProviders() {
+/** Which tunnel tools are installed; sharing on your domain also needs Cloudflare connected and the domain set. */
+export function useProviders() {
   const installed = useQuery({ queryKey: ["installed"], queryFn: api.installedRuntimes });
+  const connected = useQuery({ queryKey: ["cloudflare-connected"], queryFn: api.cloudflareConnected });
+  const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  const tokens = useQuery({ queryKey: ["ngrok-tokens"], queryFn: api.ngrokTokens });
   const has = (r: string) => !!installed.data?.find((i) => i.runtime === r)?.active;
-  return { ngrok: has("ngrok"), cloudflare: has("cloudflared") };
+  const domain = settings.data?.cloudflareDomain ?? "";
+  return { ngrok: has("ngrok"), cloudflare: has("cloudflared"), "cloudflare-domain": has("cloudflared") && !!connected.data && !!domain, domain, ngrokTokens: tokens.data ?? [] };
 }
 
-function useTunnelActions() {
+export function useTunnelActions() {
   const queryClient = useQueryClient();
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["tunnels"] });
   const start = useMutation({
-    mutationFn: ({ provider, site, port }: { provider: TunnelProvider; site: string | null; port: number | null }) =>
-      api.tunnelStart(provider, site, port),
+    mutationFn: ({ provider, site, port, ngrokToken = null }: { provider: TunnelProvider; site: string | null; port: number | null; ngrokToken?: string | null }) =>
+      api.tunnelStart(provider, site, port, ngrokToken),
     onSuccess: refresh,
     onError: notifyError,
   });
@@ -92,14 +96,24 @@ export function useProjectTunnel(site: Site) {
   return useTunnels().data?.find((t) => t.site === site.name);
 }
 
+/**
+ * The Share menu's entries: each provider once, except ngrok with several saved tokens,
+ * which gets one entry per token (the default first).
+ */
+export function choices(available: readonly TunnelProvider[], tokens: NgrokToken[]): { provider: TunnelProvider; token: NgrokToken | null }[] {
+  const sorted = [...tokens].sort((a, b) => Number(b.default) - Number(a.default));
+  return available.flatMap<{ provider: TunnelProvider; token: NgrokToken | null }>((provider) =>
+    provider === "ngrok" && sorted.length > 1 ? sorted.map((token) => ({ provider, token })) : [{ provider, token: null }],
+  );
+}
+
 /** "Share" button on a project card: pick a provider to put the project on a public URL. */
 export function ShareButton({ site }: { site: Site }) {
   const providers = useProviders();
-  const navigate = useAppStore((s) => s.navigate);
   const { start } = useTunnelActions();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const available = (["cloudflare", "ngrok"] as const).filter((p) => providers[p]);
+  const available = (["cloudflare-domain", "cloudflare", "ngrok"] as const).filter((p) => providers[p]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
@@ -119,23 +133,25 @@ export function ShareButton({ site }: { site: Site }) {
         >
           <div className="px-2.5 pt-1.5 pb-1 text-xs text-muted">Put {site.domain} on a public URL</div>
           {available.length === 0 ? (
-            <button role="menuitem" onClick={() => navigate("services")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-2">
+            <button role="menuitem" onClick={() => useAppStore.getState().openService("tunnels")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-2">
               Install Cloudflare Tunnel or Ngrok first
             </button>
           ) : (
-            available.map((p) => (
+            choices(available, providers.ngrokTokens).map(({ provider: p, token }) => (
               <button
-                key={p}
+                key={`${p}-${token?.id ?? ""}`}
                 role="menuitem"
-                autoFocus={p === available[0]}
+                autoFocus={p === available[0] && !token?.id}
                 onClick={() => {
                   setOpen(false);
-                  start.mutate({ provider: p, site: site.name, port: null });
+                  start.mutate({ provider: p, site: site.name, port: null, ngrokToken: token?.id ?? null });
                 }}
                 className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
               >
-                {providerLabel[p]}
-                <span className="text-xs text-muted">{p === "cloudflare" ? "No account needed" : "Your ngrok account"}</span>
+                {p === "cloudflare-domain" ? "Your domain" : token ? `Ngrok · ${token.label}` : providerLabel[p]}
+                <span className="truncate pl-2 text-xs text-muted">
+                  {p === "cloudflare-domain" ? `${site.name.toLowerCase().replace(/[^a-z0-9]/g, "-").replace(/^-+|-+$/g, "")}.${providers.domain}` : p === "cloudflare" ? "No account needed" : token ? `••••${token.last4}` : "Your ngrok account"}
+                </span>
               </button>
             ))
           )}
@@ -151,8 +167,11 @@ export function TunnelsPanel() {
   const providers = useProviders();
   const { start } = useTunnelActions();
   const [port, setPort] = useState("3000");
-  const [provider, setProvider] = useState<TunnelProvider>("cloudflare");
+  // "<provider>" or "ngrok:<token id>" when ngrok has several saved tokens.
+  const [choice, setChoice] = useState<string>("cloudflare");
   const list = tunnels.data ?? [];
+  const offered = choices((["cloudflare-domain", "cloudflare", "ngrok"] as const).filter((p) => providers[p]), providers.ngrokTokens);
+  const picked = offered.find((o) => (o.token ? `${o.provider}:${o.token.id}` : o.provider) === choice) ?? offered[0];
   const anyProvider = providers.ngrok || providers.cloudflare;
 
   if (!anyProvider && list.length === 0) return null;
@@ -161,17 +180,20 @@ export function TunnelsPanel() {
     <Card className="mb-5 p-5">
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Share2 size={18} className="text-violet-500" />
-        <h2 className="flex-1 font-bold tracking-tight">Public URLs</h2>
+        <h2 className="flex-1 font-medium">Public URLs</h2>
         {anyProvider && (
           <div className="flex items-center gap-2">
             <select
-              value={provider}
-              onChange={(e) => setProvider(e.target.value as TunnelProvider)}
+              value={picked ? (picked.token ? `${picked.provider}:${picked.token.id}` : picked.provider) : ""}
+              onChange={(e) => setChoice(e.target.value)}
               className="h-8 rounded-lg border border-line bg-surface px-2 text-sm"
               aria-label="Tunnel provider"
             >
-              {providers.cloudflare && <option value="cloudflare">Cloudflare</option>}
-              {providers.ngrok && <option value="ngrok">Ngrok</option>}
+              {offered.map(({ provider: p, token }) => (
+                <option key={`${p}-${token?.id ?? ""}`} value={token ? `${p}:${token.id}` : p}>
+                  {p === "cloudflare-domain" ? "Your domain" : token ? `Ngrok · ${token.label}` : providerLabel[p]}
+                </option>
+              ))}
             </select>
             <input
               className={clsx(inputClass, "h-8 w-24 py-1")}
@@ -182,8 +204,8 @@ export function TunnelsPanel() {
             />
             <Button
               size="sm"
-              onClick={() => start.mutate({ provider: providers[provider] ? provider : providers.cloudflare ? "cloudflare" : "ngrok", site: null, port: Number(port) })}
-              disabled={!port || start.isPending}
+              onClick={() => picked && start.mutate({ provider: picked.provider, site: null, port: Number(port), ngrokToken: picked.token?.id ?? null })}
+              disabled={!port || !picked || start.isPending}
             >
               Share port
             </Button>

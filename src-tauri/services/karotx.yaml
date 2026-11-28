@@ -1,0 +1,46 @@
+schema: 1
+id: karotx
+name: KarotX
+category: tools
+blurb: LampRabit's own database client
+origin: Part of the LampRabit family. A single program from its GitHub releases (checksum checked); it opens with every local database already connected
+description: A database client in the browser for MariaDB, MySQL, PostgreSQL, SQLite, Redis and MongoDB, with a visual query builder, an SQL editor and previewed edits.
+homepage: https://github.com/LampRabit/KarotX
+maintainers: [LampRabit]
+source:
+  github: LampRabit/KarotX
+  assets:
+    windows-x64: { file: "karotx_{version}_windows_amd64.zip", archive: zip }
+    windows-arm64: { file: "karotx_{version}_windows_arm64.zip", archive: zip }
+    linux-x64: { file: "karotx_{version}_linux_amd64.tar.gz", archive: targz }
+    linux-arm64: { file: "karotx_{version}_linux_arm64.tar.gz", archive: targz }
+    macos-x64: { file: "karotx_{version}_darwin_amd64.tar.gz", archive: targz }
+    macos-arm64: { file: "karotx_{version}_darwin_arm64.tar.gz", archive: targz }
+binary: "karotx{{exe}}"
+ports:
+  http: { default: 8732, hint: "Its web interface, behind karotx.test" }
+dirs: ["{{data}}"]
+run:
+  program: "{{home}}/karotx{{exe}}"
+  # Only this computer (it listens everywhere by default), and LampRabit opens it.
+  args: [--host, 127.0.0.1, --port, "{{port.http}}", --state, "{{data}}/workspace.kxs", --services, "{{data}}/karotx-services.json", --no-open]
+health: { http: { path: /api/session } }
+config: "{{data}}"
+ui: { domain: karotx, port: http }
+connection:
+  url: "http://127.0.0.1:{{port.http}}"
+# Every local database (installed services, running or stopped, and the projects' SQLite
+# files) is in KarotX's LampRabit group: LampRabit keeps this file, KarotX watches it.
+connects:
+  file: "{{data}}/karotx-services.json"
+  sqlite: sqlite
+  databases:
+    mariadb: { type: mariadb }
+    mysql: { type: mysql }
+    postgres: { type: postgres }
+    mongodb: { type: mongodb }
+    redis: { type: redis, database: "0" }
+    memcached: { type: memcached }
+    clickhouse: { type: clickhouse, port: tcp, user: default }
+    neo4j: { type: neo4j, port: bolt, user: neo4j }
+keywords: [database client, sql, gui, mysql, postgres, mongodb, redis]

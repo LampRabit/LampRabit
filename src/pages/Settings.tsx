@@ -1,72 +1,48 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePageActive } from "../lib/pageActive";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openPath } from "@tauri-apps/plugin-opener";
+import { openUrl } from "../lib/open";
 import {
-  Bot,
   CheckCircle2,
   CircleSlash,
-  Database,
   ExternalLink,
   Feather,
   FolderInput,
   FolderOpen,
-  Layers,
-  LifeBuoy,
-  Mail,
-  ScrollText,
   Monitor,
   Moon,
-  Palette,
-  Plug,
-  Power,
   RefreshCw,
-  ServerCog,
-  Settings2,
-  Share2,
-  Sparkles,
+  Compass,
+  ShieldCheck,
   Stethoscope,
   Sun,
-  SquareTerminal,
   Trash2,
   Wind,
 } from "lucide-react";
 import clsx from "clsx";
 import { allServers, api, runtimeLabels, type EnvPaths, type PortStatus, type Runtime, type Server, type Settings as SettingsT } from "../lib/api";
 import { useAppStore, notifyError } from "../lib/store";
+import { DB_KINDS, dbTools, preferredTool } from "../lib/tools";
+import { sections } from "../lib/settingsSections";
 import { useTheme } from "../lib/theme";
 import { useMotion } from "../lib/motion";
 import { installAppUpdate, useAppUpdate } from "../lib/updates";
 import { getVersion } from "@tauri-apps/api/app";
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
-import { runtimeTiles } from "../components/runtimes";
+import { tileFor } from "../components/runtimes";
+import NgrokTokens from "../components/NgrokTokens";
 import UninstallDialog from "../components/UninstallDialog";
 import McpSettings from "../components/McpSettings";
 import MoveEnvironmentDialog from "../components/MoveEnvironmentDialog";
 import ApplyBar from "../components/ApplyBar";
-import { portFields, portShown, serverNotes } from "../lib/settingsFields";
+import { portFields, portShown, serverNotes, type PortKey } from "../lib/settingsFields";
+import { useCatalog } from "../lib/catalog";
 import { Button, Card, Segmented, Switch, inputClass } from "../components/ui";
 import { usePageToolbar } from "../components/PageToolbar";
+import { FreePort } from "../components/HomeStatus";
 
 type Os = EnvPaths["os"];
-
-/** Settings → section index; ids are the anchors. */
-const sections = [
-  { id: "general", label: "General", icon: Settings2 },
-  { id: "startup", label: "Startup", icon: Power },
-  { id: "terminal", label: "Terminal", icon: SquareTerminal },
-  { id: "assistants", label: "AI assistants", icon: Bot },
-  { id: "web", label: "Web server", icon: ServerCog },
-  { id: "databases", label: "Databases", icon: Database },
-  { id: "versions", label: "Active versions", icon: Layers },
-  { id: "ports", label: "Ports", icon: Plug },
-  { id: "email", label: "Email", icon: Mail },
-  { id: "logs", label: "Logs", icon: ScrollText },
-  { id: "sharing", label: "Sharing", icon: Share2 },
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "updates", label: "Updates", icon: Sparkles },
-  { id: "help", label: "Troubleshooting", icon: LifeBuoy },
-] as const;
 
 const hostsFile: Record<Os, string> = {
   windows: String.raw`C:\Windows\System32\drivers\etc\hosts`,
@@ -82,7 +58,6 @@ const numberInput = clsx(inputClass.replace("w-full", ""), "w-24 font-mono tabul
 export default function Settings() {
   const queryClient = useQueryClient();
   const notify = useAppStore((s) => s.notify);
-  const navigate = useAppStore((s) => s.navigate);
   const { theme, setTheme } = useTheme();
   const { motion, setMotion } = useMotion();
   const navEdge = useAppStore((s) => s.navPosition);
@@ -95,9 +70,32 @@ export default function Settings() {
   const services = useQuery({ queryKey: ["services"], queryFn: api.listServices });
   const openDiagnostics = useAppStore((s) => s.setDiagnosticsOpen);
   const openSetupGuide = useAppStore((s) => s.setSetupGuideOpen);
+  // Opened on a section from elsewhere (the command palette): scroll to it once it's drawn.
+  const settingsFocus = useAppStore((s) => s.settingsFocus);
+  useEffect(() => {
+    if (!settingsFocus) return;
+    // "ports" scrolls to the section, "general#Editor command" to one setting, which is
+    // briefly outlined so the eye finds it.
+    const [section, row] = settingsFocus.split("#");
+    let tries = 0;
+    const go = () => {
+      const box = document.getElementById(`settings-${section}`);
+      const el = (row && box?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(row)}"]`)) || box;
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: row ? "center" : "start" });
+        if (row && el !== box) {
+          el.classList.add("setting-found");
+          setTimeout(() => el.classList.remove("setting-found"), 1600);
+        }
+      } else if (tries++ < 30) return void requestAnimationFrame(go);
+      useAppStore.getState().openSettings(null);
+    };
+    go();
+  }, [settingsFocus]);
   const [uninstalling, setUninstalling] = useState(false);
   const [moving, setMoving] = useState(false);
   const [draft, setDraft] = useState<SettingsT | null>(null);
+  const catalog = useCatalog();
   const [versions, setVersions] = useState<Versions | null>(null);
   const [current, setCurrent] = useState<string>("general");
   // "Find a setting": sections whose text doesn't match are hidden. Read from the rendered
@@ -146,7 +144,7 @@ export default function Settings() {
 
   usePageToolbar("settings", {
     title: "Settings",
-    subtitle: "Configure your local environment.",
+    subtitle: "Your local environment",
     actions: dirty ? (
       <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-warn" role="status">
         <span className="size-2 rounded-full bg-warn" /> Unsaved
@@ -166,7 +164,7 @@ export default function Settings() {
       // controls, so they come from the latest copy.
       const latest = await api.getSettings();
       // Switches that apply at once (dumps, the MCP server) keep their saved value.
-      await api.saveSettings({ ...draft, versions: latest.versions, sites: latest.sites, profiles: latest.profiles, catchDumps: latest.catchDumps, mcpServer: latest.mcpServer });
+      await api.saveSettings({ ...draft, versions: latest.versions, sites: latest.sites, profiles: latest.profiles, catchDumps: latest.catchDumps, mcpServer: latest.mcpServer, cloudflareDomain: latest.cloudflareDomain, dbClients: latest.dbClients });
       for (const runtime of Object.keys(versions ?? {}) as Runtime[]) {
         const version = versions?.[runtime];
         if (version && version !== activeVersions?.[runtime]) await api.setActiveVersion(runtime, version);
@@ -184,7 +182,12 @@ export default function Settings() {
 
   if (!draft || !versions) return null;
   const set = (patch: Partial<SettingsT>) => setDraft({ ...draft, ...patch });
-  const setPort = (key: keyof SettingsT["ports"], value: number) => setDraft({ ...draft, ports: { ...draft.ports, [key]: value } });
+  const setPort = (key: PortKey, value: number) => setDraft({ ...draft, ports: { ...draft.ports, [key]: value } });
+  const setServicePort = (key: string, value: number) => setDraft({ ...draft, ports: { ...draft.ports, services: { ...draft.ports.services, [key]: value } } });
+  // Services' ports from their manifests (Mailpit's are under Email).
+  const servicePorts = (catalog.data?.runtimes ?? [])
+    .filter((r) => r.id !== "mailpit")
+    .flatMap((r) => (r.ports ?? []).map((p) => ({ key: p.key, label: p.label ? `${r.label} ${p.label}` : r.label, hint: p.hint ?? "" })));
   const installedServices = (services.data ?? []).filter((s) => s.installed && !s.external);
   const dbInstalled = { mariadb: !!activeVersions?.mariadb, mysql: !!activeVersions?.mysql };
 
@@ -210,7 +213,7 @@ export default function Settings() {
                   aria-current={current === s.id ? "true" : undefined}
                   className={clsx(
                     "flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-sm",
-                    current === s.id ? "bg-accent-soft font-semibold text-accent-text" : "text-muted hover:bg-surface-2 hover:text-fg",
+                    current === s.id ? "bg-accent-soft font-medium text-accent-text" : "text-muted hover:bg-surface-2 hover:text-fg",
                   )}
                 >
                   <s.icon size={15} aria-hidden /> {s.label}
@@ -248,12 +251,9 @@ export default function Settings() {
                 </Button>
               </div>
             </Row>
-            <Row label="Your name" hint="Home greets you with it.">
-              <input className={inputClass} value={draft.developerName ?? ""} maxLength={40} placeholder="developer" onChange={(e) => set({ developerName: e.target.value })} aria-label="Your name" />
-            </Row>
             <Row label="Setup guide" hint="Install the recommended services for what you build (PHP, Laravel, WordPress, JavaScript, Python, Java, Go…) in one go.">
               <Button onClick={() => openSetupGuide("guide")}>
-                <Sparkles size={15} /> Open the setup guide
+                <Compass size={15} /> Open the setup guide
               </Button>
             </Row>
             <Row label="Import projects" hint="Copy projects from Laragon, XAMPP, AMPPS, MAMP, Herd, Valet, FlyEnv, EnvKit, WampServer, ServBay, Local or any folder into www. The originals stay where they are.">
@@ -432,6 +432,7 @@ export default function Settings() {
                 {draft.defaultDatabase === "mysql" ? "MySQL" : "MariaDB"} isn't installed, so {dbInstalled.mariadb ? "MariaDB" : "MySQL"} is used until it is.
               </p>
             )}
+            <DefaultDbTools />
           </Section>
 
           <Section id="versions" title="Active versions" subtitle="Which installed version each service runs. Sites can pick their own PHP.">
@@ -444,8 +445,8 @@ export default function Settings() {
                     key={runtime}
                     label={
                       <span className="flex items-center gap-2.5">
-                        <span className={clsx("flex size-7 items-center justify-center rounded-lg", runtimeTiles[runtime].className)} aria-hidden>
-                          {runtimeTiles[runtime].icon(15)}
+                        <span className={clsx("flex size-7 items-center justify-center rounded-lg", tileFor(runtime).className)} aria-hidden>
+                          {tileFor(runtime).icon(15)}
                         </span>
                         {runtimeLabels[runtime]}
                       </span>
@@ -464,7 +465,7 @@ export default function Settings() {
                       </select>
                     ) : (
                       <button
-                        onClick={() => navigate("services")}
+                        onClick={() => useAppStore.getState().openService(runtime)}
                         className="w-full rounded-lg border border-dashed border-line px-3 py-2 text-left text-sm text-muted hover:border-accent hover:text-accent-text"
                       >
                         Not installed. Install from Services
@@ -482,7 +483,7 @@ export default function Settings() {
                 .map(({ key, label, hint }) => (
                   <div key={key} className="flex items-center gap-4 border-b border-line px-5 py-3 sm:odd:border-r">
                     <div className="min-w-0 flex-1">
-                      <label htmlFor={`port-${key}`} className="block text-sm font-semibold">
+                      <label htmlFor={`port-${key}`} className="block text-sm font-medium">
                         {label}
                       </label>
                       <PortState port={draft.ports[key]} saved={settings.data?.ports[key]} status={ports.data?.find((p) => p.key === key)} hint={hint} />
@@ -498,13 +499,32 @@ export default function Settings() {
                     />
                   </div>
                 ))}
+              {servicePorts.map(({ key, label, hint }) => (
+                <div key={key} className="flex items-center gap-4 border-b border-line px-5 py-3 sm:odd:border-r">
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor={`port-${key}`} className="block text-sm font-medium">
+                      {label}
+                    </label>
+                    <PortState port={draft.ports.services[key]} saved={settings.data?.ports.services[key]} status={ports.data?.find((p) => p.key === key)} hint={hint} />
+                  </div>
+                  <input
+                    id={`port-${key}`}
+                    type="number"
+                    min={1}
+                    max={65535}
+                    className={numberInput}
+                    value={draft.ports.services[key] ?? ""}
+                    onChange={(e) => setServicePort(key, Number(e.target.value))}
+                  />
+                </div>
+              ))}
             </div>
           </Section>
 
           <Section id="email" title="Email" subtitle="Mail your apps send lands in Mailpit instead of real inboxes.">
             {!draft.versions.mailpit && (
               <Row label="Mailpit" hint="Not installed yet.">
-                <Button size="sm" variant="soft" onClick={() => navigate("services")}>
+                <Button size="sm" variant="soft" onClick={() => useAppStore.getState().openService("mailpit")}>
                   Install from Services
                 </Button>
               </Row>
@@ -526,8 +546,8 @@ export default function Settings() {
                 min={1}
                 max={65535}
                 className={numberInput}
-                value={draft.ports.mailSmtp}
-                onChange={(e) => setPort("mailSmtp", Number(e.target.value))}
+                value={draft.ports.services["mailpit.smtp"]}
+                onChange={(e) => setServicePort("mailpit.smtp", Number(e.target.value))}
                 aria-label="Mailpit SMTP port"
               />
             </Row>
@@ -537,8 +557,8 @@ export default function Settings() {
                 min={1}
                 max={65535}
                 className={numberInput}
-                value={draft.ports.mailUi}
-                onChange={(e) => setPort("mailUi", Number(e.target.value))}
+                value={draft.ports.services["mailpit.ui"]}
+                onChange={(e) => setServicePort("mailpit.ui", Number(e.target.value))}
                 aria-label="Mailpit inbox port"
               />
             </Row>
@@ -657,6 +677,16 @@ export default function Settings() {
                 <Stethoscope size={15} /> Run diagnostics
               </Button>
             </Row>
+            {os === "windows" && (
+              <Row
+                label="Windows Security scanning"
+                hint="Windows Security scans every file Composer and npm write, so installs and Composer's autoload step can stall for minutes. Excluding the LampRabit folder and Composer's cache stops that. Asks for administrator approval; removing LampRabit takes the exclusion away."
+              >
+                <Button onClick={() => api.excludeFromDefender().then(() => notify("info", "Windows Security no longer scans the LampRabit folder and Composer's cache"), notifyError)}>
+                  <ShieldCheck size={15} /> Exclude LampRabit
+                </Button>
+              </Row>
+            )}
             <Row
               label="Remove LampRabit from this computer"
               hint="Deletes runtimes, configs, logs, certificates, hosts entries and settings. Your projects (www) and databases (data) are kept."
@@ -701,7 +731,7 @@ function Section({ id, title, subtitle, children }: { id: string; title: string;
   }, [query, id, report]);
   return (
     <section ref={ref} hidden={!hit} id={`settings-${id}`} aria-labelledby={`settings-${id}-title`} className="scroll-mt-4">
-      <h2 id={`settings-${id}-title`} className="text-base font-bold tracking-tight">
+      <h2 id={`settings-${id}-title`} className="text-base font-medium">
         {title}
       </h2>
       {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
@@ -713,9 +743,9 @@ function Section({ id, title, subtitle, children }: { id: string; title: string;
 /** Label and hint on the left, the control on the right; `wide` puts the control underneath. */
 function Row({ label, hint, wide = false, children }: { label: ReactNode; hint?: string; wide?: boolean; children?: ReactNode }) {
   return (
-    <div className={clsx("px-5 py-3.5", wide ? "space-y-2.5" : "flex flex-wrap items-center justify-between gap-x-6 gap-y-2")}>
+    <div data-setting={typeof label === "string" ? label : undefined} className={clsx("px-5 py-3.5", wide ? "space-y-2.5" : "flex flex-wrap items-center justify-between gap-x-6 gap-y-2")}>
       <div className="min-w-0 flex-1 basis-64">
-        <div className="text-sm font-semibold">{label}</div>
+        <div className="text-sm font-medium">{label}</div>
         {hint && <p className="mt-0.5 text-xs leading-relaxed text-muted">{hint}</p>}
       </div>
       {children && <div className={clsx(wide ? "" : "flex w-full shrink-0 sm:w-auto sm:min-w-64 sm:max-w-md sm:justify-end")}>{children}</div>}
@@ -725,14 +755,38 @@ function Row({ label, hint, wide = false, children }: { label: ReactNode; hint?:
 
 function ToggleRow({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div className="flex items-center justify-between gap-6 px-5 py-3.5">
+    <div data-setting={label} className="flex items-center justify-between gap-6 px-5 py-3.5">
       <div className="min-w-0">
-        <div className="text-sm font-semibold">{label}</div>
+        <div className="text-sm font-medium">{label}</div>
         <p className="mt-0.5 text-xs leading-relaxed text-muted">{hint}</p>
       </div>
       <Switch checked={checked} onChange={onChange} label={label} />
     </div>
   );
+}
+
+/**
+ * Which tool each database opens in from Home and the Sites page, for databases that more
+ * than one installed tool can open. Applies at once; the same choice is on each database's
+ * page in Services.
+ */
+function DefaultDbTools() {
+  const sites = useQuery({ queryKey: ["sites"], queryFn: api.listSites });
+  const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  const choose = useMutation({ mutationFn: ({ kind, tool }: { kind: string; tool: string }) => api.setDbClient(kind, tool), onError: notifyError });
+  return DB_KINDS.filter((kind) => settings.data?.versions[kind]).map((kind) => {
+    const tools = dbTools(kind, sites.data, settings.data);
+    if (tools.length < 2) return null;
+    return (
+      <Row key={kind} label={`Open ${runtimeLabels[kind]} in`} hint="The app its Open button uses on Home, and for projects' databases. The ⋯ menu still offers the others.">
+        <Segmented
+          value={preferredTool(kind, tools, settings.data)!.tool}
+          onChange={(tool) => choose.mutate({ kind, tool })}
+          options={tools.map((t) => ({ value: t.tool, label: runtimeLabels[t.tool] ?? t.tool }))}
+        />
+      </Row>
+    );
+  });
 }
 
 /** Live status of a port field: free, LampRabit's own, or taken by another program. */
@@ -761,62 +815,86 @@ function PortState({ port, saved, status, hint }: { port: number; saved?: number
     text = status.owner ? `Taken by ${status.owner.name} (PID ${status.owner.pid})` : "Taken by another program";
   }
 
+  const taken = !edited && status && !status.free && !status.usedByService;
   return (
-    <span
-      className={clsx("mt-0.5 flex items-center gap-1.5 text-xs", tone === "ok" && "text-muted", tone === "muted" && "text-muted", tone === "warn" && "text-warn")}
-      title={status?.owner?.note ?? undefined}
-    >
-      <span className={clsx("size-1.5 shrink-0 rounded-full", tone === "ok" ? "bg-ok" : tone === "warn" ? "bg-warn" : "bg-muted/60")} />
-      <span className="truncate">{text}</span>
-    </span>
+    <>
+      <span
+        className={clsx("mt-0.5 flex items-center gap-1.5 text-xs", tone === "ok" && "text-muted", tone === "muted" && "text-muted", tone === "warn" && "text-warn")}
+        title={status?.owner?.note ?? undefined}
+      >
+        <span className={clsx("size-1.5 shrink-0 rounded-full", tone === "ok" ? "bg-ok" : tone === "warn" ? "bg-warn" : "bg-muted/60")} />
+        <span className="truncate">{text}</span>
+      </span>
+      {taken && status.owner && (
+        <span className="mt-1 flex flex-col items-start gap-1">
+          {status.owner.note && <span className="text-xs text-muted">{status.owner.note}</span>}
+          <FreePort owner={status.owner} />
+        </span>
+      )}
+    </>
   );
 }
 
-/** Ngrok's authtoken lives in the system keychain, never in LampRabit's files. */
+/** Ngrok's authtokens live in the system keychain, never in LampRabit's files. */
 function SharingSection() {
-  const queryClient = useQueryClient();
+  return (
+    <Section id="sharing" title="Sharing" subtitle="Put a project on a public URL to test webhooks or show a client. Share from a project's card on the Sites page.">
+      <Row label="Ngrok authtokens" hint="Ngrok needs a free account. Save one token or several (work, personal); a share uses the default unless you pick another. Also on Services → Ngrok." wide>
+        <NgrokTokens />
+      </Row>
+      <Row label="Cloudflare quick tunnels" hint="No account or token: install Cloudflare Tunnel from Services. Each share gets a random trycloudflare.com address until you stop it." />
+      <CloudflareDomainRows />
+    </Section>
+  );
+}
+
+/**
+ * Sharing on the user's own domain: connect Cloudflare once (sign in through the browser,
+ * pick the domain), then each project shares at <project>.<domain>.
+ */
+function CloudflareDomainRows() {
   const notify = useAppStore((s) => s.notify);
-  const saved = useQuery({ queryKey: ["ngrok-token"], queryFn: api.ngrokTokenSaved });
-  const [token, setToken] = useState("");
+  const connected = useQuery({ queryKey: ["cloudflare-connected"], queryFn: api.cloudflareConnected });
+  const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  const [domain, setDomain] = useState<string | null>(null);
+  const shown = domain ?? settings.data?.cloudflareDomain ?? "";
+  const login = useMutation({ mutationFn: api.cloudflareLogin, onSuccess: () => notify("info", "Cloudflare connected"), onError: notifyError });
   const save = useMutation({
-    mutationFn: (t: string | null) => api.setNgrokToken(t),
-    onSuccess: (_, t) => {
-      setToken("");
-      queryClient.invalidateQueries({ queryKey: ["ngrok-token"] });
-      notify("info", t ? "Ngrok authtoken saved to your system keychain" : "Ngrok authtoken removed");
+    // Only this field: the rest of the page has its own Apply.
+    mutationFn: async () => api.saveSettings({ ...(await api.getSettings()), cloudflareDomain: shown }),
+    onSuccess: () => {
+      setDomain(null);
+      notify("info", shown ? `Projects share at <project>.${shown.trim().toLowerCase()}` : "Cloudflare domain removed");
     },
     onError: notifyError,
   });
-
   return (
-    <Section id="sharing" title="Sharing" subtitle="Put a project on a public URL to test webhooks or show a client. Share from a project's card on the Sites page.">
+    <>
       <Row
-        label="Ngrok authtoken"
-        hint={`${saved.data ? "A token is saved in your system keychain. " : ""}Ngrok needs a free account: dashboard.ngrok.com → Your Authtoken. The free plan gives one random URL at a time.`}
-        wide
+        label="Cloudflare account"
+        hint={
+          connected.data
+            ? "Connected. To use another domain, run cloudflared tunnel login again or remove .cloudflared/cert.pem in your home folder."
+            : "Share projects on your own domain. Your browser opens Cloudflare: sign in and pick the domain to use. Needs Cloudflare Tunnel from Services."
+        }
       >
+        {connected.data ? (
+          <span className="text-sm text-ok">Connected</span>
+        ) : (
+          <Button onClick={() => login.mutate()} disabled={login.isPending}>
+            {login.isPending ? "Waiting for the browser…" : "Connect Cloudflare"}
+          </Button>
+        )}
+      </Row>
+      <Row label="Your domain" hint="The domain you picked when connecting, for example example.com. A project called shop shares at shop.example.com." wide>
         <div className="flex gap-2">
-          <input
-            type="password"
-            className={inputClass}
-            placeholder={saved.data ? "Saved. Paste a new one to replace it" : "Paste your token"}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            autoComplete="off"
-            aria-label="Ngrok authtoken"
-          />
-          <Button variant="primary" className="h-auto" onClick={() => save.mutate(token)} disabled={!token.trim() || save.isPending}>
+          <input className={inputClass} placeholder="example.com" value={shown} onChange={(e) => setDomain(e.target.value)} autoComplete="off" aria-label="Your Cloudflare domain" />
+          <Button variant="primary" className="h-auto" onClick={() => save.mutate()} disabled={domain === null || save.isPending}>
             Save
           </Button>
-          {saved.data && (
-            <Button className="h-auto" onClick={() => save.mutate(null)} disabled={save.isPending}>
-              Remove
-            </Button>
-          )}
         </div>
       </Row>
-      <Row label="Cloudflare quick tunnels" hint="No account or token: install Cloudflare Tunnel from Services. Each share gets a random trycloudflare.com address until you stop it." />
-    </Section>
+    </>
   );
 }
 
@@ -838,7 +916,7 @@ function UpdatesSection({ checkUpdates, onCheckUpdatesChange }: { checkUpdates: 
   };
 
   const status = available ? (
-    <span className="font-semibold text-accent-text">
+    <span className="font-medium text-accent-text">
       Version {available.version} is available.{" "}
       <button
         className="inline-flex items-center gap-1 font-normal hover:underline"

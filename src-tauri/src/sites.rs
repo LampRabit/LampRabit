@@ -68,6 +68,11 @@ pub struct Site {
     /// Dynamic: the project runs a dev server (Node projects that have one), so LampRabit
     /// offers to start it. Static: the web server serves the files (PHP, HTML, a build folder).
     pub serve_mode: ServeMode,
+    /// None of its files is a web page (Python, Go, Rust, Java, a JavaScript project with
+    /// no index.html): while nothing listens, its domain shows a "not running" page rather
+    /// than a listing of its source, which a shared tunnel would put on the internet.
+    #[serde(skip)]
+    pub app_only: bool,
     /// Where the domain goes right now: a port the project listens on (ports.rs), or None
     /// for its files.
     pub route: Option<crate::ports::Route>,
@@ -401,6 +406,7 @@ pub fn tools(settings: &Settings, layout: &Layout) -> Vec<Site> {
             node_project: false,
             language: Language::Static,
             serve_mode: ServeMode::Static,
+            app_only: false,
             route: None,
             ports: Vec::new(),
             route_port: None,
@@ -426,17 +432,16 @@ pub fn tools(settings: &Settings, layout: &Layout) -> Vec<Site> {
     if let Some(ver) = v.get("phppgadmin") {
         add("phppgadmin", "phppgadmin", Some(layout.bin("phppgadmin", ver)), None);
     }
-    if v.mailpit.is_some() {
-        add("mailpit", "mail", None, Some(format!("http://127.0.0.1:{}/", settings.ports.mail_ui)));
-    }
-    if v.get("n8n").is_some() {
-        add("n8n", "n8n", None, Some(format!("http://127.0.0.1:{}/", settings.ports.n8n)));
-    }
-    if v.get("neo4j").is_some() {
-        add("neo4j", "neo4j", None, Some(format!("http://127.0.0.1:{}/", settings.ports.neo4j_http)));
-    }
-    if v.get("pgadmin").is_some() {
-        add("pgadmin", "pgadmin", None, Some(format!("http://127.0.0.1:{}/", settings.ports.pgadmin)));
+    // Services with a web interface (their manifest's `ui`), proxied to its port.
+    for m in crate::manifest::built_ins().iter().chain(crate::manifest::extras()).filter(|m| v.get(&m.id).is_some()) {
+        // A console of its own (`open:`, MinIO, RabbitMQ…) is served at <id>.test too.
+        let (domain, port) = match (&m.ui, &m.open) {
+            (Some(ui), _) => (ui.domain.as_str(), ui.port.as_deref().or(m.main_port())),
+            (None, Some(open)) => (m.id.as_str(), Some(open.port.as_str())),
+            _ => continue,
+        };
+        let port = port.and_then(|p| m.port(settings, p)).unwrap_or_default();
+        add(&m.id, domain, None, Some(format!("http://127.0.0.1:{port}/")));
     }
     tools
 }
@@ -517,12 +522,14 @@ fn extra_sites(settings: &Settings, projects: &[Site]) -> Vec<Site> {
                 let host = parent.ports.iter().find(|d| d.port == port).map_or_else(|| "127.0.0.1".to_string(), |d| d.host.clone());
                 site.proxy = Some(format!("http://{host}:{port}/"));
                 site.route = Some(crate::ports::Route { port, host });
+                site.app_only = false;
             };
             match &extra.target {
                 DomainTarget::Main => {}
                 DomainTarget::Files { root } => {
                     site.proxy = None;
                     site.route = None;
+                    site.app_only = false;
                     site.docroot = if root.is_empty() { docroot(&parent.path) } else { parent.path.join(root) };
                 }
                 DomainTarget::Port { port } => to_port(&mut site, *port),
@@ -532,6 +539,7 @@ fn extra_sites(settings: &Settings, projects: &[Site]) -> Vec<Site> {
                     None => {
                         site.proxy = None;
                         site.route = None;
+                        site.app_only = app_only_language(site.language, &site.docroot);
                     }
                 },
             }
@@ -675,7 +683,7 @@ pub fn scan(settings: &Settings, layout: &Layout) -> Vec<Site> {
                 && java_webapp(&path).is_some();
             let proxy = match &route {
                 Some(r) => Some(format!("http://{}:{}/", r.host, r.port)),
-                None if tomcat => Some(format!("http://127.0.0.1:{}/", settings.ports.tomcat_http)),
+                None if tomcat => Some(format!("http://127.0.0.1:{}/", settings.ports.service("tomcat.http"))),
                 None => None,
             };
             // Served as files, a JavaScript project shows its build output, else its own
@@ -700,12 +708,10 @@ pub fn scan(settings: &Settings, layout: &Layout) -> Vec<Site> {
                 }
                 Some(DomainTarget::Main) | None => (route, proxy),
             };
-            let modified = e
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_millis() as u64);
+            let files_chosen = matches!(own.and_then(|s| s.main.as_ref()), Some(DomainTarget::Files { .. }));
+            let files_mode = app.as_ref().is_some_and(|a| !a.serve);
+            let app_only = !files_chosen && !files_mode && route.is_none() && proxy.is_none() && app_only_language(language, &docroot);
+            let modified = last_change(&path);
             Some(Site {
                 url: site_url(settings, server, &domain, ssl),
                 name,
@@ -723,6 +729,7 @@ pub fn scan(settings: &Settings, layout: &Layout) -> Vec<Site> {
                 node_project,
                 language,
                 serve_mode,
+                app_only,
                 ports,
                 route_port: own.and_then(|s| s.route_port),
                 route,
@@ -752,7 +759,43 @@ fn stopped_page(domain: &str) -> String {
         "<!doctype html><meta charset=utf-8><title>{domain} is not running</title>\
          <body style=font-family:system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1rem;color:#334155>\
          <h1 style=font-size:1.4rem>{domain} is not running</h1>\
-         <p>Its dev server just stopped. LampRabit switches the domain to the project files in a few seconds; this page reloads by itself.</p>\
+         <p>Its dev server just stopped. LampRabit switches the domain over in a few seconds; this page reloads by itself.</p>\
+         <script>setTimeout(function(){{location.reload()}},4000)</script>"
+    )
+}
+
+/// Where a project's code usually lives: looked into one level for `last_change`.
+const SOURCE_DIRS: &[&str] = &["src", "app", "resources", "routes", "pages", "components", "lib", "templates", "public", "cmd", "internal", "config"];
+
+/// When a project last changed, in Unix milliseconds: the newest of its folder, what's in
+/// it, one level into its source folders, and Git's index and HEAD log (a commit, stage,
+/// checkout or pull). A folder's own time only moves when an entry is added or removed, so
+/// editing a file left the project where it was in "recent" (the user, 2026-11-28). A few
+/// directory reads, no walk: node_modules and vendor aren't entered.
+fn last_change(dir: &Path) -> u64 {
+    let ms = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+    let newest_in = |d: &Path| std::fs::read_dir(d).map(|entries| entries.flatten().map(|e| ms(&e.path())).max().unwrap_or(0)).unwrap_or(0);
+    let mut newest = ms(dir).max(newest_in(dir));
+    for sub in SOURCE_DIRS {
+        newest = newest.max(newest_in(&dir.join(sub)));
+    }
+    newest.max(ms(&dir.join(".git").join("index"))).max(ms(&dir.join(".git").join("logs").join("HEAD")))
+}
+
+/// Projects whose files are their source, not a site: served only through their app.
+/// A folder with an index.html is a site whatever it's written in.
+fn app_only_language(language: Language, docroot: &Path) -> bool {
+    matches!(language, Language::Python | Language::Java | Language::Go | Language::Rust | Language::Node) && !docroot.join("index.html").is_file()
+}
+
+/// What an app-only project (`Site::app_only`) shows while it isn't running. Same quoting
+/// limits as `stopped_page`; it reloads itself, so a shared link comes back on its own.
+fn not_running_page(domain: &str) -> String {
+    format!(
+        "<!doctype html><meta charset=utf-8><title>{domain} is not running</title>\
+         <body style=font-family:system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1rem;color:#334155>\
+         <h1 style=font-size:1.4rem>{domain} is not running</h1>\
+         <p>Its app is not running. Start it in LampRabit (Sites, then the project, then Start dev server); this page reloads by itself.</p>\
          <script>setTimeout(function(){{location.reload()}},4000)</script>"
     )
 }
@@ -885,6 +928,11 @@ fn render_apache(settings: &Settings, layout: &Layout, all: &[Site], plan: &[Poo
                 // mod_proxy answers 503 when the app isn't listening.
                 stopped = if site.tool.is_none() { format!("    ErrorDocument 503 \"{}\"\n", stopped_page(&site.domain)) } else { String::new() },
             ),
+            None if site.app_only => format!(
+                "    ServerName {domain}\n    ServerAlias *.{domain}\n    ErrorDocument 503 \"{page}\"\n    Redirect 503 /\n",
+                domain = site.domain,
+                page = not_running_page(&site.domain),
+            ),
             None if needs_missing_php(site, php::pool_for(plan, site.php.as_deref(), settings)) => format!(
                 "    ServerName {domain}\n    ServerAlias *.{domain}\n    ErrorDocument 503 \"{page}\"\n    Redirect 503 /\n",
                 domain = site.domain,
@@ -1007,6 +1055,10 @@ fn render_nginx(settings: &Settings, layout: &Layout, all: &[Site], plan: &[Pool
                 } else {
                     String::new()
                 },
+            ),
+            None if site.app_only => format!(
+                "        location / {{\n            default_type text/html;\n            return 503 '{}';\n        }}\n",
+                not_running_page(&site.domain)
             ),
             None if needs_missing_php(site, php::pool_for(plan, site.php.as_deref(), settings)) => format!(
                 "        location / {{\n            default_type text/html;\n            return 503 '{}';\n        }}\n",
@@ -1159,6 +1211,10 @@ fn render_caddy(settings: &Settings, layout: &Layout, all: &[Site], plan: &[Pool
                 };
                 format!("\treverse_proxy {} {{\n{host}\t}}\n{stopped}", target.trim_end_matches('/'))
             }
+            None if site.app_only => format!(
+                "\theader Content-Type \"text/html; charset=utf-8\"\n\trespond `{}` 503\n",
+                not_running_page(&site.domain).replace('{', "\\{").replace('}', "\\}")
+            ),
             None if !franken && needs_missing_php(site, php::pool_for(plan, site.php.as_deref(), settings)) => format!(
                 "\theader Content-Type \"text/html; charset=utf-8\"\n\trespond `{}` 503\n",
                 no_php_page(&site.domain).replace('{', "\\{").replace('}', "\\}")
@@ -1436,6 +1492,7 @@ mod tests {
             node_project: false,
             language: Language::Static,
             serve_mode: ServeMode::Static,
+            app_only: false,
             route: None,
             ports: Vec::new(),
             route_port: None,
@@ -1703,6 +1760,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // A shared link once listed a stopped Flask project's folder, with app.py downloadable.
+    #[test]
+    fn editing_a_file_makes_the_project_recent() {
+        let dir = std::env::temp_dir().join(format!("lr-recent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src").join("main.rs"), "fn main() {}").unwrap();
+        let before = last_change(&dir);
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        // An edit to a file that exists: the project folder's own time doesn't move.
+        std::fs::write(dir.join("src").join("main.rs"), "fn main() { println!(); }").unwrap();
+        let folder = std::fs::metadata(&dir).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        let after = last_change(&dir);
+        assert!(after > before && after > folder, "before {before}, folder {folder}, after {after}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stopped_apps_show_a_page_not_their_source() {
+        let dir = std::env::temp_dir().join(format!("lr-app-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let www = dir.join("www");
+        let make = |name: &str, files: &[&str]| {
+            std::fs::create_dir_all(www.join(name)).unwrap();
+            for f in files {
+                std::fs::write(www.join(name).join(f), "").unwrap();
+            }
+        };
+        make("flaskapp", &["pyproject.toml", "app.py"]);
+        make("goapp", &["go.mod", "main.go"]);
+        make("rustapp", &["Cargo.toml"]);
+        make("javaapp", &["pom.xml"]);
+        make("jsapi", &["package.json", "server.js"]);
+        make("jspage", &["package.json", "index.html"]);
+        make("plain", &["index.html"]);
+        make("phpsite", &["index.php"]);
+        // A Python folder that is a site too (an index.html) keeps its files.
+        make("pysite", &["requirements.txt", "index.html"]);
+        let layout = Layout::new(&dir);
+        for server in [Server::Apache, Server::Nginx, Server::Caddy, Server::Frankenphp] {
+            let settings = Settings { web_servers: vec![server], ..Default::default() };
+            let all = scan(&settings, &layout);
+            let by = |n: &str| all.iter().find(|s| s.name == n).unwrap();
+            for name in ["flaskapp", "goapp", "rustapp", "javaapp", "jsapi"] {
+                assert!(by(name).app_only, "{name} on {server:?}");
+            }
+            for name in ["jspage", "plain", "phpsite", "pysite"] {
+                assert!(!by(name).app_only, "{name} is served as files");
+            }
+            let out = render(&settings, &layout, &all, &[], server);
+            for name in ["flaskapp", "goapp", "rustapp", "javaapp", "jsapi"] {
+                assert!(out.contains(&format!("{name}.test is not running")), "{server:?}: {name}");
+                assert!(!out.contains(&slash(&www.join(name))) && !out.contains(&www.join(name).to_string_lossy().to_string()), "{server:?} serves {name}'s folder");
+            }
+            assert!(out.contains(&slash(&www.join("plain"))) || out.contains(&www.join("plain").to_string_lossy().to_string()), "{server:?}: plain keeps its files");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn java_projects_are_found_and_their_web_app_located() {
         let dir = std::env::temp_dir().join(format!("lr-java-{}", std::process::id()));
@@ -1731,8 +1847,10 @@ mod tests {
 
     #[test]
     fn stopped_page_fits_inside_both_servers_quotes() {
-        let page = stopped_page("shop.test");
-        assert!(!page.contains('\'') && !page.contains('"'), "Nginx quotes it with ' and Apache with \"");
+        // The pages go inside Nginx's '…' and Apache's "…" (an apostrophe broke Nginx's config).
+        for page in [stopped_page("shop.test"), not_running_page("shop.test"), no_php_page("shop.test")] {
+            assert!(!page.contains('\'') && !page.contains('"'), "Nginx quotes it with ' and Apache with \": {page}");
+        }
     }
 
     #[test]

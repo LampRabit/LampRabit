@@ -163,6 +163,53 @@ pub(crate) fn vc_runtime_status() -> comfort::VcRuntime {
     comfort::vc_runtime()
 }
 
+/// Stops another stack's Windows service that holds a port (asks for admin rights).
+#[tauri::command]
+pub(crate) async fn stop_windows_service(app: AppHandle, state: State<'_, AppState>, name: String) -> Result<()> {
+    let (_, layout) = state.snapshot().await;
+    overrides::stop_service(&layout, &name).await?;
+    logs::system(&app, logs::Level::Info, format!("Stopped the {name} Windows service and set it to start by hand"));
+    Ok(())
+}
+
+/// Commands another install answers before LampRabit's, from the system PATH.
+#[tauri::command]
+pub(crate) async fn path_shadows(state: State<'_, AppState>) -> Result<Vec<overrides::Shadow>> {
+    let (settings, layout) = state.snapshot().await;
+    let mut out = if settings.add_to_path { overrides::shadows(&shims::dir(&layout)) } else { Vec::new() };
+    out.extend(node::nvm_symlink().and_then(|link| overrides::node_shadow(&link)));
+    Ok(out)
+}
+
+/// Puts NVM's Node first in the system PATH, ahead of another Node.js install (asks for admin rights).
+#[tauri::command]
+pub(crate) async fn put_node_first(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let (_, layout) = state.snapshot().await;
+    let link = node::nvm_symlink().ok_or_else(|| Error::msg("NVM isn't installed"))?;
+    overrides::system_path_first(&layout, &link, true).await?;
+    logs::system(&app, logs::Level::Info, format!("{} (NVM's Node) now comes first in the system PATH; new terminals use it", link.display()));
+    Ok(())
+}
+
+/// Puts LampRabit's commands first in the system PATH (asks for admin rights).
+#[tauri::command]
+pub(crate) async fn put_commands_first(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let (_, layout) = state.snapshot().await;
+    overrides::system_path_first(&layout, &shims::dir(&layout), true).await?;
+    logs::system(&app, logs::Level::Info, "LampRabit's commands now come first in the system PATH; new terminals use them");
+    Ok(())
+}
+
+/// Excludes the LampRabit folder and Composer's cache from Windows Security scans.
+#[tauri::command]
+pub(crate) async fn exclude_from_defender(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let (_, layout) = state.snapshot().await;
+    let paths = overrides::exclude_from_defender(&layout).await?;
+    let list = paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(" and ");
+    logs::system(&app, logs::Level::Info, format!("Windows Security no longer scans {list}"));
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn vc_runtime_install(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let (_, layout) = state.snapshot().await;
@@ -221,7 +268,7 @@ pub(crate) async fn diagnostics(state: State<'_, AppState>, redact: bool) -> Res
     let _ = writeln!(r, "- PHP mail() to Mailpit: {}", settings.route_mail);
 
     let _ = writeln!(r, "\n## Runtimes\n\n| Runtime | Active | Installed |\n|---|---|---|");
-    for runtime in Runtime::ALL {
+    for runtime in Runtime::all() {
         let active = settings.versions.get(runtime.id()).cloned().unwrap_or_else(|| "—".into());
         let installed = runtimes::installed(&layout, runtime).join(", ");
         let _ = writeln!(r, "| {} | {active} | {} |", runtime.id(), if installed.is_empty() { "—".into() } else { installed });

@@ -29,7 +29,7 @@ use crate::{
     layout::{Layout, exe},
     node,
     procgroup::{self, ProcGroup},
-    projects::{shell, strip_ansi},
+    projects::{local_program, shell, strip_ansi},
     shims,
 };
 
@@ -68,6 +68,44 @@ pub fn scripts(dir: &Path) -> BTreeMap<String, String> {
         .and_then(|p| p["scripts"].as_object().cloned())
         .map(|m| m.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect())
         .unwrap_or_default()
+}
+
+/// composer.json's scripts (Laravel's `dev` runs serve, the queue, logs and Vite together).
+pub fn composer_scripts(dir: &Path) -> BTreeMap<String, String> {
+    let json: Option<serde_json::Value> = std::fs::read_to_string(dir.join("composer.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
+    json.and_then(|j| j["scripts"].as_object().cloned())
+        .map(|m| m.into_iter().map(|(k, v)| (k, v.to_string())).collect())
+        .unwrap_or_default()
+}
+
+/// A ready-made way to run a project's dev server, for the Start button's menu.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServeCommand {
+    pub label: String,
+    pub command: String,
+}
+
+/// The ways a project can run its dev server: Laravel's `composer run dev` and `php artisan
+/// serve` (both listen on the port LampRabit picks, through SERVER_PORT), then package.json's
+/// dev scripts.
+pub fn serve_commands(dir: &Path) -> Vec<ServeCommand> {
+    let mut out = Vec::new();
+    if dir.join("artisan").is_file() {
+        if composer_scripts(dir).contains_key("dev") {
+            out.push(ServeCommand { label: "Laravel: serve, queue, logs and Vite".into(), command: "composer run dev".into() });
+        }
+        out.push(ServeCommand { label: "Laravel: PHP's server".into(), command: "php artisan serve".into() });
+    }
+    let pm = detect_package_manager(dir);
+    let flag = matches!(framework(dir), Some("Vite" | "Astro" | "SvelteKit" | "Nuxt")) && crate::sites::language(dir) != crate::sites::Language::Php;
+    let separator = if pm == PackageManager::Npm { " --" } else { "" };
+    for name in DEV_SCRIPTS.into_iter().filter(|s| scripts(dir).contains_key(*s)) {
+        let port_arg = if flag { format!("{separator} --host 127.0.0.1 --port {{port}}") } else { String::new() };
+        let label = if crate::sites::language(dir) == crate::sites::Language::Php { format!("Assets: {name} script") } else { format!("{name} script") };
+        out.push(ServeCommand { label, command: format!("{} run {name}{port_arg}", pm.id()) });
+    }
+    out
 }
 
 fn depends_on(pkg: &serde_json::Value, name: &str) -> bool {
@@ -151,7 +189,7 @@ pub fn pm_commands(pm: PackageManager, path: &OsString) -> Result<PmCommands> {
 
 /// PATH for a project's Node processes: its Node version first, then LampRabit's commands.
 pub fn node_path(bin: &Path, layout: &Layout) -> OsString {
-    let existing = std::env::var_os("PATH").unwrap_or_default();
+    let existing = crate::overrides::fresh_path();
     std::env::join_paths([bin.to_path_buf(), shims::dir(layout)].into_iter().chain(std::env::split_paths(&existing))).unwrap_or(existing)
 }
 
@@ -177,6 +215,12 @@ pub fn suggest(dir: &Path, port: u16) -> NodeApp {
     let script = DEV_SCRIPTS.into_iter().find(|s| scripts.contains_key(*s));
     let file = SERVER_FILES.into_iter().find(|f| dir.join(f).exists());
     let php = crate::sites::language(dir) == crate::sites::Language::Php;
+    // Laravel runs its own dev servers: `composer run dev` when the project has it (Laravel 11
+    // and later), else `php artisan serve`; the Vite script is in the Start button's menu.
+    if php && dir.join("artisan").is_file() {
+        let command = if composer_scripts(dir).contains_key("dev") { "composer run dev" } else { "php artisan serve" };
+        return NodeApp { mode: AppMode::Command, command: command.into(), file: "server.js".into(), watch: true, port, node: None, package_manager: None, serve: false };
+    }
     let (mode, command) = match (script, file) {
         (Some(s), _) => {
             let port_arg = if flag && !php { format!(" {separator} --host 127.0.0.1 --port {{port}}").replace("  ", " ") } else { String::new() };
@@ -426,10 +470,18 @@ impl Apps {
         let (apps, app, layout, name) = (self.clone(), app.clone(), layout.clone(), name.to_string());
         tauri::async_runtime::spawn(async move {
             let mut lines = BufReader::new(reader).lines();
+            let mut explained = false;
             while let Ok(Some(line)) = lines.next_line().await {
                 let line = strip_ansi(&line);
-                if !line.trim().is_empty() {
-                    apps.record(&app, &layout, &name, stream, line).await;
+                if line.trim().is_empty() {
+                    continue;
+                }
+                // Rust's GNU toolchain on Windows without the Build Tools: say what fixes it.
+                let hint = !explained && line.contains("error calling dlltool");
+                apps.record(&app, &layout, &name, stream, line).await;
+                if hint {
+                    explained = true;
+                    apps.record(&app, &layout, &name, "command", crate::runtimes::RUST_GNU_HINT.to_string()).await;
                 }
             }
         });
@@ -478,7 +530,7 @@ impl Apps {
                 if command.is_empty() {
                     return Err(Error::msg(format!("Enter the command that runs {name}, such as npm run dev.")));
                 }
-                shell(&command.replace("{port}", &config.port.to_string()))
+                shell(&local_program(&dir, &command.replace("{port}", &config.port.to_string())))
             }
             AppMode::File => {
                 if !dir.join(&config.file).is_file() {
@@ -506,6 +558,9 @@ impl Apps {
             .env("PORT", config.port.to_string())
             // Dev servers that read HOST bind where the proxy looks.
             .env("HOST", "127.0.0.1")
+            // `php artisan serve` (and `composer run dev`, which runs it) listen on these.
+            .env("SERVER_PORT", config.port.to_string())
+            .env("SERVER_HOST", "127.0.0.1")
             // Dev servers otherwise try to open a browser or colour their output.
             .env("BROWSER", "none")
             .env("FORCE_COLOR", "0")
@@ -528,7 +583,9 @@ impl Apps {
             AppMode::Command => config.command.replace("{port}", &config.port.to_string()),
             AppMode::File => format!("node {}", args.join(" ")),
         };
-        self.record(app, layout, name, "command", format!("Starting {shown} on Node {version}, port {}", config.port)).await;
+        // `version` is Node's; Python, Go, Rust and Java apps have none here.
+        let on = if version.is_empty() { String::new() } else { format!(" on Node {version}") };
+        self.record(app, layout, name, "command", format!("Starting {shown}{on}, port {}", config.port)).await;
         if let Some(out) = child.stdout.take() {
             self.pipe(app, layout, name, "output", out);
         }
@@ -540,16 +597,13 @@ impl Apps {
         let (apps, handle, n, layout_c) = (self.clone(), app.clone(), name.to_string(), layout.clone());
         tauri::async_runtime::spawn(async move {
             let code = child.wait().await.ok().and_then(|s| s.code());
-            let note = match code {
-                Some(0) | None => "The app stopped".to_string(),
-                Some(c) => format!("The app exited with code {c}"),
-            };
-            apps.record(&handle, &layout_c, &n, "command", note).await;
             let mut crashed = false;
+            let mut asked = false;
             apps.update(&handle, &n, |e| {
                 if e.run != run {
                     return;
                 }
+                asked = e.stopping;
                 e.group = None;
                 e.status.state = if e.stopping || code == Some(0) { "stopped" } else { "crashed" };
                 crashed = e.status.state == "crashed";
@@ -557,6 +611,13 @@ impl Apps {
                 e.status.pid = None;
             })
             .await;
+            // Stopping ends the whole process tree, which Windows reports as code 1.
+            let note = match code {
+                Some(0) | None => "The app stopped".to_string(),
+                Some(_) if asked => "The app stopped".to_string(),
+                Some(c) => format!("The app exited with code {c}"),
+            };
+            apps.record(&handle, &layout_c, &n, "command", note).await;
             if crashed {
                 apps.report_crash(&handle, &n, code, false, false).await;
             }
@@ -626,7 +687,7 @@ impl Apps {
             Some(port) => command.replace("{port}", &port.to_string()),
             None => command.to_string(),
         };
-        let (program, args) = shell(&command);
+        let (program, args) = shell(&local_program(&dir, &command));
         std::fs::create_dir_all(logs::project_dir(&layout.logs()))?;
         Self::trim_log(layout, &key);
         let mut cmd = tokio::process::Command::new(&program);
@@ -821,7 +882,7 @@ impl Apps {
         match node::for_project(chosen.as_deref(), &dir) {
             Ok((_, bin)) => node_path(&bin, layout),
             Err(_) => {
-                let existing = std::env::var_os("PATH").unwrap_or_default();
+                let existing = crate::overrides::fresh_path();
                 std::env::join_paths(std::iter::once(shims::dir(layout)).chain(std::env::split_paths(&existing))).unwrap_or(existing)
             }
         }
@@ -835,7 +896,7 @@ impl Apps {
         }
         let dir = layout.www().join(name);
         let path = Self::command_path(settings, layout, name);
-        let (program, args) = shell(command);
+        let (program, args) = shell(&local_program(&dir, command));
         std::fs::create_dir_all(logs::project_dir(&layout.logs()))?;
         Self::trim_log(layout, name);
         let mut cmd = tokio::process::Command::new(&program);
@@ -951,12 +1012,18 @@ mod tests {
         assert_eq!(framework(&vite), Some("Vite"));
         assert_eq!(crate::sites::language(&vite), crate::sites::Language::Node);
 
-        // Laravel's Vite is an asset server: it runs, but the domain stays PHP's.
+        // Laravel runs its own server next to the site (the domain stays PHP's): composer run
+        // dev when composer.json has it, php artisan serve otherwise; Vite is in the menu.
         let laravel = project(&[("package.json", r#"{"scripts":{"dev":"vite"},"devDependencies":{"vite":"^7"}}"#), ("artisan", "")]);
         let s = suggest(&laravel, 0);
         assert_eq!(crate::sites::language(&laravel), crate::sites::Language::Php);
         assert!(!s.serve);
-        assert_eq!(s.command, "npm run dev");
+        assert_eq!(s.command, "php artisan serve");
+        let menu: Vec<String> = serve_commands(&laravel).into_iter().map(|c| c.command).collect();
+        assert_eq!(menu, ["php artisan serve", "npm run dev"]);
+        let laravel11 = project(&[("artisan", ""), ("composer.json", r#"{"scripts":{"dev":["npx concurrently \"php artisan serve\""]}}"#)]);
+        assert_eq!(suggest(&laravel11, 0).command, "composer run dev");
+        assert_eq!(serve_commands(&laravel11)[0].command, "composer run dev");
 
         let library = project(&[("package.json", r#"{"scripts":{"test":"vitest"}}"#)]);
         assert!(!runnable(&library), "nothing starts a server");

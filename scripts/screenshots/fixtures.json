@@ -1,21 +1,119 @@
 {
+  "settings": {
+    "rootDir": "C:\\lampRabit",
+    "tld": "test",
+    "cloudflareDomain": "",
+    "ports": {
+      "http": 80,
+      "https": 443,
+      "phpFpm": 9000,
+      "nginxHttp": 8080,
+      "nginxHttps": 8443,
+      "apacheHttp": 8081,
+      "apacheHttps": 8444,
+      "caddyHttp": 8082,
+      "caddyHttps": 8445,
+      "caddyAdmin": 2019,
+      "frankenphpHttp": 8083,
+      "frankenphpHttps": 8446,
+      "frankenphpAdmin": 2020,
+      "dumps": 9912,
+      "mcp": 39813,
+      "services": {
+        "clickhouse.http": 8123,
+        "clickhouse.tcp": 19000,
+        "elasticsearch.http": 9200,
+        "elasticsearch.transport": 9300,
+        "mailpit.smtp": 1025,
+        "mailpit.ui": 8025,
+        "mariadb.mysql": 3306,
+        "meilisearch.http": 7700,
+        "memcached.memcached": 11211,
+        "minio.api": 9110,
+        "minio.console": 9111,
+        "mongodb.mongodb": 27017,
+        "mysql.mysql": 3307,
+        "n8n.http": 5678,
+        "neo4j.bolt": 7687,
+        "neo4j.http": 7474,
+        "ollama.api": 11434,
+        "opensearch.http": 9201,
+        "opensearch.transport": 9301,
+        "pgadmin.http": 5050,
+        "postgres.postgres": 5432,
+        "rabbitmq.amqp": 5672,
+        "rabbitmq.management": 15672,
+        "redis.redis": 6379,
+        "rustfs.api": 9100,
+        "rustfs.console": 9101,
+        "tomcat.http": 8180,
+        "tomcat.shutdown": 8105,
+        "typesense.api": 8108
+      }
+    },
+    "versions": {
+      "apache": null,
+      "nginx": null,
+      "php": null,
+      "mariadb": null,
+      "mailpit": null,
+      "adminer": null,
+      "phpmyadmin": null,
+      "ngrok": null,
+      "cloudflared": null,
+      "redis": null,
+      "composer": null,
+      "mysql": null,
+      "phpredisadmin": null,
+      "memcached": null
+    },
+    "webServers": [
+      "apache"
+    ],
+    "phpWorkers": 4,
+    "httpsByDefault": true,
+    "manageHosts": true,
+    "routeMail": true,
+    "checkUpdates": true,
+    "closeToTray": true,
+    "addToPath": true,
+    "startServicesOnLaunch": false,
+    "editor": "code",
+    "sites": {},
+    "phpExtensions": {},
+    "profiles": [],
+    "defaultDatabase": "mariadb",
+    "dbClients": {},
+    "storage": {},
+    "serviceOptions": {},
+    "autoRestart": [
+      "n8n"
+    ],
+    "catchDumps": false,
+    "mcpServer": false,
+    "logMaxMb": 10,
+    "logKeep": 3,
+    "logTotalMb": 500,
+    "developerName": ""
+  },
   "catalog": {
     "groups": [
       {
-        "blurb": "Apache, Nginx, Caddy or FrankenPHP serve your sites; Tomcat runs Java web apps behind them. Several can run side by side.",
         "id": "web",
+        "title": "Web and app servers",
+        "blurb": "Apache, Nginx, Caddy or FrankenPHP serve your sites; Tomcat runs Java web apps behind them. Several can run side by side.",
         "items": [
           "apache",
           "nginx",
           "caddy",
           "frankenphp",
           "tomcat"
-        ],
-        "title": "Web and app servers"
+        ]
       },
       {
-        "blurb": "Several versions side by side; projects pick theirs.",
         "id": "languages",
+        "title": "Languages",
+        "blurb": "Several versions side by side; projects pick theirs.",
         "items": [
           "php",
           "java",
@@ -23,22 +121,26 @@
           "go",
           "rust",
           "node"
-        ],
-        "title": "Languages"
+        ]
       },
       {
-        "blurb": "Run them from LampRabit's terminal, or anywhere once LampRabit's commands are on PATH.",
         "id": "packages",
+        "title": "Package managers",
+        "blurb": "Run them from LampRabit's terminal, or anywhere once LampRabit's commands are on PATH. npm comes with Node.js (pnpm and Yarn through corepack), pip with Python, Cargo with Rust; each project's Dependencies tab uses them.",
         "items": [
           "composer",
+          "bun",
+          "deno",
+          "uv",
+          "conda",
           "maven",
           "gradle"
-        ],
-        "title": "Package managers"
+        ]
       },
       {
-        "blurb": "They can all run side by side, each on its own port.",
         "id": "databases",
+        "title": "Databases",
+        "blurb": "They can all run side by side, each on its own port.",
         "items": [
           "mariadb",
           "mysql",
@@ -47,622 +149,1295 @@
           "clickhouse",
           "neo4j",
           "sqlite"
-        ],
-        "title": "Databases"
+        ]
       },
       {
-        "blurb": "Full-text search engines for your apps.",
         "id": "search",
+        "title": "Search",
+        "blurb": "Full-text search engines for your apps.",
         "items": [
           "meilisearch",
           "typesense",
           "elasticsearch",
           "opensearch"
-        ],
-        "title": "Search"
+        ]
       },
       {
-        "blurb": "S3-compatible object storage. Their storage folder can be anywhere, even outside the LampRabit folder.",
         "id": "storage",
+        "title": "Storage",
+        "blurb": "S3-compatible object storage. Their storage folder can be anywhere, even outside the LampRabit folder.",
         "items": [
           "rustfs",
           "minio"
-        ],
-        "title": "Storage"
+        ]
       },
       {
-        "blurb": "Message brokers for background jobs and events.",
         "id": "queues",
+        "title": "Queues",
+        "blurb": "Message brokers for background jobs and events.",
         "items": [
           "rabbitmq",
           "erlang"
-        ],
-        "title": "Queues"
+        ]
       },
       {
-        "blurb": "Run language models locally and automate workflows.",
         "id": "ai",
+        "title": "AI and automation",
+        "blurb": "Run language models locally and automate workflows.",
         "items": [
           "ollama",
           "n8n"
-        ],
-        "title": "AI and automation"
+        ]
       },
       {
-        "blurb": "In-memory stores for caches, sessions and queues.",
         "id": "cache",
+        "title": "Cache",
+        "blurb": "In-memory stores for caches, sessions and queues.",
         "items": [
           "redis",
           "memcached"
-        ],
-        "title": "Cache"
+        ]
       },
       {
-        "blurb": "Mail catching and web interfaces for your databases and caches.",
         "id": "tools",
+        "title": "Developer tools",
+        "blurb": "Mail catching and web interfaces for your databases and caches.",
         "items": [
-          "git",
+          "karotx",
           "mailpit",
+          "pgadmin",
+          "git",
           "phpmyadmin",
           "adminer",
           "phppgadmin",
-          "pgadmin",
           "phpredisadmin",
           "compass",
           "mongosh",
           "mongotools"
-        ],
-        "title": "Developer tools"
+        ]
       },
       {
-        "blurb": "Put a project or local port on a public URL.",
         "id": "sharing",
+        "title": "Sharing",
+        "blurb": "Put a project or local port on a public URL.",
         "items": [
           "cloudflared",
           "ngrok",
           "tunnels"
-        ],
-        "title": "Sharing"
+        ]
       }
     ],
     "runtimes": [
       {
-        "blurb": "Serves your sites",
         "id": "apache",
         "label": "Apache",
-        "needs": [],
+        "blurb": "Serves your sites",
         "source": "Apache Lounge builds",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "web server",
+          "httpd",
+          "htaccess"
+        ],
+        "docs": "https://httpd.apache.org/docs/2.4/"
       },
       {
-        "blurb": "Serves your sites",
         "id": "nginx",
         "label": "Nginx",
-        "needs": [],
+        "blurb": "Serves your sites",
         "source": "Official nginx.org Windows builds (PGP-signed, no checksum)",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "web server",
+          "reverse proxy"
+        ],
+        "docs": "https://nginx.org/en/docs/"
       },
       {
-        "blurb": "Runs your code",
         "id": "php",
         "label": "PHP",
-        "needs": [],
+        "blurb": "Runs your code",
         "source": "Thread-safe builds from windows.php.net",
+        "unavailable": null,
+        "needs": [],
         "suggests": [
           "composer"
         ],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [],
+        "docs": null
       },
       {
-        "blurb": "Stores your data",
         "id": "mariadb",
         "label": "MariaDB",
-        "needs": [],
+        "blurb": "Stores your data",
         "source": "Official MariaDB releases",
+        "unavailable": null,
+        "needs": [],
         "suggests": [
+          "karotx",
           "phpmyadmin",
           "adminer"
         ],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "mariadb.mysql",
+            "label": null,
+            "hint": "Database",
+            "default": 3306
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "mysql",
+          "sql",
+          "database"
+        ],
+        "docs": "https://mariadb.com/kb/en/documentation/"
       },
       {
-        "blurb": "Catches outgoing mail",
         "id": "mailpit",
         "label": "Mailpit",
-        "needs": [],
+        "blurb": "Catches outgoing mail",
         "source": "Local SMTP server with a web inbox",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "mailpit.smtp",
+            "label": "SMTP",
+            "hint": "Where apps send mail",
+            "default": 1025
+          },
+          {
+            "key": "mailpit.ui",
+            "label": "Web inbox",
+            "hint": "The web inbox",
+            "default": 8025
+          }
+        ],
+        "local": false,
+        "uiPort": "ui",
+        "open": null,
+        "keywords": [
+          "mail",
+          "email",
+          "smtp",
+          "inbox"
+        ],
+        "docs": "https://mailpit.axllent.org/docs/"
       },
       {
-        "blurb": "Database admin",
         "id": "adminer",
         "label": "Adminer",
+        "blurb": "Database admin",
+        "source": "A single-file database manager from its GitHub releases (checksum checked), served at adminer.test",
+        "unavailable": null,
         "needs": [
           "php"
         ],
-        "source": "A single-file database manager",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "mysql",
+          "mariadb",
+          "postgresql",
+          "sqlite",
+          "database"
+        ],
+        "docs": null
       },
       {
-        "blurb": "Database admin",
         "id": "phpmyadmin",
         "label": "phpMyAdmin",
+        "blurb": "Database admin",
+        "source": "The classic MySQL/MariaDB web interface from phpmyadmin.net (SHA-256 checked), served at phpmyadmin.test",
+        "unavailable": null,
         "needs": [
           "php"
         ],
-        "source": "The classic MySQL/MariaDB web interface",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "mysql",
+          "mariadb",
+          "database"
+        ],
+        "docs": null
       },
       {
-        "blurb": "Public tunnels",
         "id": "ngrok",
         "label": "Ngrok",
-        "needs": [],
+        "blurb": "Public tunnels",
         "source": "Share sites on a public URL (free account needed)",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [],
+        "docs": null
       },
       {
-        "blurb": "Public tunnels",
         "id": "cloudflared",
         "label": "Cloudflare Tunnel",
+        "blurb": "Public tunnels",
+        "source": "Cloudflare's cloudflared from GitHub (checksum checked); quick tunnels need no account",
+        "unavailable": null,
         "needs": [],
-        "source": "Cloudflare quick tunnels, no account needed",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "share",
+          "tunnel",
+          "public url"
+        ],
+        "docs": null
       },
       {
-        "blurb": "Cache and queues",
         "id": "redis",
         "label": "Redis",
-        "needs": [],
+        "blurb": "Cache and queues",
         "source": "Real Redis from the community redis-windows build (Redis has no official Windows build), with redis-cli",
+        "unavailable": null,
+        "needs": [],
         "suggests": [
+          "karotx",
           "phpredisadmin"
         ],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "redis.redis",
+            "label": null,
+            "hint": "Cache and queues",
+            "default": 6379
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "cache",
+          "queue",
+          "session",
+          "key value"
+        ],
+        "docs": "https://redis.io/docs/latest/"
       },
       {
-        "blurb": "PHP packages",
         "id": "composer",
         "label": "Composer",
+        "blurb": "PHP packages",
+        "source": "PHP's package manager from getcomposer.org (SHA-256 checked); run composer from the LampRabit terminal",
+        "unavailable": null,
         "needs": [
           "php"
         ],
-        "source": "PHP's package manager; run composer from the LampRabit terminal",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "php",
+          "packages",
+          "vendor"
+        ],
+        "docs": "https://getcomposer.org/doc/"
       },
       {
-        "blurb": "Stores your data",
         "id": "mysql",
         "label": "MySQL",
-        "needs": [],
+        "blurb": "Stores your data",
         "source": "Official MySQL releases; runs next to MariaDB on its own port",
+        "unavailable": null,
+        "needs": [],
         "suggests": [
+          "karotx",
           "phpmyadmin",
           "adminer"
         ],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "mysql.mysql",
+            "label": null,
+            "hint": "Database, next to MariaDB",
+            "default": 3307
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "sql",
+          "database"
+        ],
+        "docs": "https://dev.mysql.com/doc/"
       },
       {
-        "blurb": "Redis admin",
         "id": "phpredisadmin",
         "label": "phpRedisAdmin",
+        "blurb": "Redis admin",
+        "source": "Browse and edit Redis keys in the browser, like phpMyAdmin; its source releases from GitHub, served at phpredisadmin.test",
+        "unavailable": null,
         "needs": [
           "redis",
           "php"
         ],
-        "source": "Browse and edit Redis keys in the browser, like phpMyAdmin",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "redis",
+          "keys",
+          "cache"
+        ],
+        "docs": null
       },
       {
-        "blurb": "Memory cache",
         "id": "memcached",
         "label": "Memcached",
-        "needs": [],
+        "blurb": "Memory cache",
         "source": "nono303's Windows build of Memcached (no official one exists), checked and repackaged by LampRabit",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "memcached.memcached",
+            "label": null,
+            "hint": "Memory cache",
+            "default": 11211
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "cache",
+          "session"
+        ],
+        "docs": "https://github.com/memcached/memcached/wiki"
       },
       {
-        "blurb": "Serves your sites",
         "id": "caddy",
         "label": "Caddy",
-        "needs": [],
+        "blurb": "Serves your sites",
         "source": "Official Caddy releases from GitHub; uses LampRabit's certificates and PHP, not its own",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "web server",
+          "caddyfile"
+        ],
+        "docs": "https://caddyserver.com/docs/"
       },
       {
-        "blurb": "Runs Java apps",
         "id": "java",
         "label": "Java",
-        "needs": [],
+        "blurb": "Runs Java apps",
         "source": "Eclipse Temurin JDKs from Adoptium (checksum checked); java, javac and jar work in LampRabit's terminal, with JAVA_HOME set",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "jdk",
+          "jvm",
+          "temurin",
+          "openjdk"
+        ],
+        "docs": "https://adoptium.net/docs/"
       },
       {
-        "blurb": "Runs Java web apps",
         "id": "tomcat",
         "label": "Tomcat",
+        "blurb": "Runs Java web apps",
+        "source": "Official Apache Tomcat releases (SHA-512 checked); runs on the active Java and serves Java projects behind your web server",
+        "unavailable": null,
         "needs": [
           "java"
         ],
-        "source": "Official Apache Tomcat releases (SHA-512 checked); runs on the active Java and serves Java projects behind your web server",
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "tomcat.http",
+            "label": "HTTP",
+            "hint": "Java web apps, behind the web server",
+            "default": 8180
+          },
+          {
+            "key": "tomcat.shutdown",
+            "label": "Shutdown",
+            "hint": "Tomcat's stop command, 127.0.0.1 only",
+            "default": 8105
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "java",
+          "servlet",
+          "jakarta"
+        ],
+        "docs": "https://tomcat.apache.org/"
       },
       {
-        "blurb": "Serves your sites",
         "id": "frankenphp",
         "label": "FrankenPHP",
-        "needs": [],
+        "blurb": "Serves your sites",
         "source": "Official FrankenPHP releases: Caddy with its own PHP built in, so LampRabit's PHP versions and extensions don't apply to its sites",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "web server",
+          "php",
+          "worker mode"
+        ],
+        "docs": "https://frankenphp.dev/docs/"
       },
       {
-        "blurb": "Stores your data",
         "id": "postgres",
         "label": "PostgreSQL",
-        "needs": [],
+        "blurb": "Stores your data",
         "source": "PostgreSQL built from source for every OS by theseus-rs (checksum checked); psql and pg_dump work in LampRabit's terminal",
+        "unavailable": null,
+        "needs": [],
         "suggests": [
+          "karotx",
           "adminer",
           "phppgadmin",
           "pgadmin"
         ],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "postgres.postgres",
+            "label": null,
+            "hint": "Database",
+            "default": 5432
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "pgsql",
+          "sql",
+          "database"
+        ],
+        "docs": "https://www.postgresql.org/docs/"
       },
       {
-        "blurb": "Runs Python code",
         "id": "python",
         "label": "Python",
-        "needs": [],
+        "blurb": "Runs Python code",
         "source": "python-build-standalone (the builds uv uses, checksum checked); python and pip work in LampRabit's terminal",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "pip",
+          "venv",
+          "django",
+          "flask",
+          "fastapi"
+        ],
+        "docs": "https://docs.python.org/3/"
       },
       {
-        "blurb": "PostgreSQL admin",
         "id": "phppgadmin",
         "label": "phpPgAdmin",
+        "blurb": "PostgreSQL admin",
+        "source": "The PostgreSQL web interface in PHP (ReimuHakurei's maintained fork for PHP 8); log in as root without a password",
+        "unavailable": null,
         "needs": [
           "postgres",
           "php"
         ],
-        "source": "The PostgreSQL web interface in PHP (ReimuHakurei's maintained fork for PHP 8); log in as root without a password",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "postgresql",
+          "postgres",
+          "database"
+        ],
+        "docs": null
       },
       {
-        "blurb": "PostgreSQL admin",
         "id": "pgadmin",
         "label": "pgAdmin",
+        "blurb": "PostgreSQL admin",
+        "source": "PostgreSQL's official admin tool from PyPI, in its own Python environment (needs Python 3.10–3.14); LampRabit's PostgreSQL is added for you",
+        "unavailable": null,
         "needs": [
           "python",
           "postgres"
         ],
-        "source": "PostgreSQL's official admin tool from PyPI, in its own Python environment (needs Python 3.10–3.14); LampRabit's PostgreSQL is added for you",
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "pgadmin.http",
+            "label": null,
+            "hint": "Its web server, behind pgadmin.test",
+            "default": 5050
+          }
+        ],
+        "local": false,
+        "uiPort": "http",
+        "open": null,
+        "keywords": [
+          "postgres",
+          "postgresql",
+          "admin",
+          "gui"
+        ],
+        "docs": "https://www.pgadmin.org/docs/"
       },
       {
-        "blurb": "Stores your documents",
         "id": "mongodb",
         "label": "MongoDB",
-        "needs": [],
+        "blurb": "Stores your documents",
         "source": "Official MongoDB Community Server releases (checksum checked); each major version keeps its own data folder",
+        "unavailable": null,
+        "needs": [],
         "suggests": [
+          "karotx",
           "mongosh",
           "compass",
           "mongotools"
         ],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "mongodb.mongodb",
+            "label": null,
+            "hint": "Document database",
+            "default": 27017
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "nosql",
+          "document",
+          "database"
+        ],
+        "docs": "https://www.mongodb.com/docs/manual/"
       },
       {
-        "blurb": "MongoDB shell",
         "id": "mongosh",
         "label": "mongosh",
+        "blurb": "MongoDB shell",
+        "source": "MongoDB's shell from its GitHub releases (checksum checked); mongosh works in LampRabit's terminal, and MongoDB uses it to shut down cleanly",
+        "unavailable": null,
         "needs": [
           "mongodb"
         ],
-        "source": "MongoDB's shell from its GitHub releases; mongosh works in LampRabit's terminal, and MongoDB uses it to shut down cleanly",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "mongodb",
+          "shell"
+        ],
+        "docs": null
       },
       {
-        "blurb": "MongoDB backups",
         "id": "mongotools",
         "label": "MongoDB Database Tools",
+        "blurb": "MongoDB backups",
+        "source": "MongoDB's mongodump and mongorestore (checksum checked); LampRabit's MongoDB backups use them",
+        "unavailable": null,
         "needs": [
           "mongodb"
         ],
-        "source": "MongoDB's mongodump and mongorestore (checksum checked); LampRabit's MongoDB backups use them",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "mongodb",
+          "mongodump",
+          "mongorestore",
+          "backup"
+        ],
+        "docs": null
       },
       {
-        "blurb": "MongoDB GUI",
         "id": "compass",
         "label": "MongoDB Compass",
+        "blurb": "MongoDB GUI",
+        "source": "MongoDB's desktop app from its GitHub releases (checksum checked); opens connected to LampRabit's MongoDB",
+        "unavailable": null,
         "needs": [
           "mongodb"
         ],
-        "source": "MongoDB's desktop app from its GitHub releases; opens connected to LampRabit's MongoDB",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "mongodb",
+          "gui",
+          "client"
+        ],
+        "docs": null
       },
       {
-        "blurb": "File databases",
         "id": "sqlite",
         "label": "SQLite",
-        "needs": [],
+        "blurb": "File databases",
         "source": "The sqlite3 shell from sqlite.org (SHA3 checked). PHP has SQLite built in, so projects don't need this to use it; backups use it to copy safely",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "sqlite3",
+          "database",
+          "file"
+        ],
+        "docs": "https://www.sqlite.org/cli.html"
       },
       {
-        "blurb": "Analytics database",
         "id": "clickhouse",
         "label": "ClickHouse",
-        "needs": [],
+        "blurb": "Analytics database",
         "source": "Official ClickHouse builds from GitHub. Its web console is at /play on its HTTP port",
+        "unavailable": "ClickHouse has no Windows build. Run it in WSL, or use LampRabit on Linux or macOS.",
+        "needs": [],
         "suggests": [],
-        "unavailable": "ClickHouse has no Windows build. Run it in WSL, or use LampRabit on Linux or macOS."
+        "ports": [
+          {
+            "key": "clickhouse.http",
+            "label": "HTTP",
+            "hint": "Queries over HTTP and the /play console",
+            "default": 8123
+          },
+          {
+            "key": "clickhouse.tcp",
+            "label": "Native",
+            "hint": "clickhouse-client and native drivers",
+            "default": 19000
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": {
+          "label": "Open console",
+          "port": "http",
+          "path": "/play"
+        },
+        "keywords": [
+          "analytics",
+          "olap",
+          "sql",
+          "database"
+        ],
+        "docs": "https://clickhouse.com/docs"
       },
       {
-        "blurb": "Graph database",
         "id": "neo4j",
         "label": "Neo4j",
+        "blurb": "Graph database",
+        "source": "Neo4j Community from dist.neo4j.org (checksum checked); runs on Java 21+, Neo4j Browser at neo4j.test",
+        "unavailable": null,
         "needs": [
           "java"
         ],
-        "source": "Neo4j Community from dist.neo4j.org (checksum checked); runs on Java 21+, Neo4j Browser at neo4j.test",
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "neo4j.http",
+            "label": "Browser",
+            "hint": "Its web interface, behind neo4j.test",
+            "default": 7474
+          },
+          {
+            "key": "neo4j.bolt",
+            "label": "Bolt",
+            "hint": "What drivers connect to",
+            "default": 7687
+          }
+        ],
+        "local": false,
+        "uiPort": "http",
+        "open": null,
+        "keywords": [
+          "graph",
+          "cypher",
+          "database"
+        ],
+        "docs": "https://neo4j.com/docs/"
       },
       {
-        "blurb": "Search engine",
         "id": "meilisearch",
         "label": "Meilisearch",
-        "needs": [],
+        "blurb": "Search engine",
         "source": "Official Meilisearch Community builds from GitHub (checksum checked); runs in development mode, with its search preview at its URL",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "meilisearch.http",
+            "label": null,
+            "hint": "Its API and search preview",
+            "default": 7700
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": {
+          "label": "Open search preview",
+          "port": "http",
+          "path": "/"
+        },
+        "keywords": [
+          "search",
+          "full text"
+        ],
+        "docs": "https://www.meilisearch.com/docs"
       },
       {
-        "blurb": "Search engine",
         "id": "typesense",
         "label": "Typesense",
-        "needs": [],
+        "blurb": "Search engine",
         "source": "Official Typesense builds from dl.typesense.org (no checksums published). API key: lamprabit",
+        "unavailable": "Typesense has no Windows build. Run it in WSL, or use Meilisearch.",
+        "needs": [],
         "suggests": [],
-        "unavailable": "Typesense has no Windows build. Run it in WSL, or use Meilisearch."
+        "ports": [
+          {
+            "key": "typesense.api",
+            "label": null,
+            "hint": "Its API",
+            "default": 8108
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "search",
+          "full text"
+        ],
+        "docs": "https://typesense.org/docs/"
       },
       {
-        "blurb": "S3 object storage",
         "id": "rustfs",
         "label": "RustFS",
-        "needs": [],
+        "blurb": "S3 object storage",
         "source": "RustFS from its GitHub releases (checksum checked): S3-compatible, with a web console. Access key lamprabit, secret lamprabit-secret",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "rustfs.api",
+            "label": "S3 API",
+            "hint": "The S3 API apps connect to",
+            "default": 9100
+          },
+          {
+            "key": "rustfs.console",
+            "label": "Console",
+            "hint": "Its web console",
+            "default": 9101
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": {
+          "label": "Open console",
+          "port": "console",
+          "path": "/"
+        },
+        "keywords": [
+          "s3",
+          "storage",
+          "object storage",
+          "files"
+        ],
+        "docs": "https://docs.rustfs.com/"
       },
       {
-        "blurb": "Local AI models",
         "id": "ollama",
         "label": "Ollama",
-        "needs": [],
+        "blurb": "Local AI models",
         "source": "Ollama's own builds from GitHub (a large download). Models go to LampRabit's data folder; the ollama command uses this server",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "ollama.api",
+            "label": null,
+            "hint": "Its API",
+            "default": 11434
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "ai",
+          "llm",
+          "models",
+          "chat"
+        ],
+        "docs": "https://docs.ollama.com/"
       },
       {
-        "blurb": "S3 object storage",
         "id": "minio",
         "label": "MinIO",
-        "needs": [],
+        "blurb": "S3 object storage",
         "source": "MinIO's last release (October 2025), built from its source by LampRabit's CI: the project is archived, so there are no security fixes. Access key lamprabit, secret lamprabit-secret",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "minio.api",
+            "label": "S3 API",
+            "hint": "The S3 API apps connect to",
+            "default": 9110
+          },
+          {
+            "key": "minio.console",
+            "label": "Console",
+            "hint": "Its web console",
+            "default": 9111
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": {
+          "label": "Open console",
+          "port": "console",
+          "path": "/"
+        },
+        "keywords": [
+          "s3",
+          "storage",
+          "object storage",
+          "files"
+        ],
+        "docs": "https://min.io/docs/minio/linux/index.html"
       },
       {
-        "blurb": "Search engine",
         "id": "elasticsearch",
         "label": "Elasticsearch",
+        "blurb": "Search engine",
+        "source": "Official Elasticsearch archives (SHA-512 checked) with their own Java; one node, security off, 512 MB of memory unless you give it more",
+        "unavailable": null,
         "needs": [],
-        "source": "Official Elasticsearch archives (SHA-512 checked) with their own Java; one node, security off, 512 MB of memory",
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "elasticsearch.http",
+            "label": "HTTP",
+            "hint": "Its HTTP API",
+            "default": 9200
+          },
+          {
+            "key": "elasticsearch.transport",
+            "label": "Transport",
+            "hint": "Node-to-node, 127.0.0.1 only",
+            "default": 9300
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "search",
+          "full text",
+          "elastic"
+        ],
+        "docs": "https://www.elastic.co/docs"
       },
       {
-        "blurb": "Search engine",
         "id": "opensearch",
         "label": "OpenSearch",
+        "blurb": "Search engine",
+        "source": "Official OpenSearch archives (SHA-512 checked) with their own Java; one node, security off, 512 MB of memory unless you give it more",
+        "unavailable": null,
         "needs": [],
-        "source": "Official OpenSearch archives (SHA-512 checked) with their own Java; one node, security off, 512 MB of memory",
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "opensearch.http",
+            "label": "HTTP",
+            "hint": "Its HTTP API",
+            "default": 9201
+          },
+          {
+            "key": "opensearch.transport",
+            "label": "Transport",
+            "hint": "Node-to-node, 127.0.0.1 only",
+            "default": 9301
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "search",
+          "full text"
+        ],
+        "docs": "https://docs.opensearch.org/"
       },
       {
-        "blurb": "Workflow automation",
         "id": "n8n",
         "label": "n8n",
+        "blurb": "Workflow automation",
+        "source": "n8n from npm, installed into its own folder and run on NVM's Node.js (24 or newer). Editor at n8n.test",
+        "unavailable": null,
         "needs": [
           "node"
         ],
-        "source": "n8n from npm, installed into its own folder and run on NVM's Node.js (24 or newer). Editor at n8n.test",
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "n8n.http",
+            "label": null,
+            "hint": "Its editor, behind n8n.test",
+            "default": 5678
+          }
+        ],
+        "local": false,
+        "uiPort": "http",
+        "open": null,
+        "keywords": [
+          "automation",
+          "workflow",
+          "ai"
+        ],
+        "docs": "https://docs.n8n.io/"
       },
       {
-        "blurb": "Message queue",
         "id": "rabbitmq",
         "label": "RabbitMQ",
+        "blurb": "Message queue",
+        "source": "Official RabbitMQ releases (checksum checked) with the management console (user guest, password guest)",
+        "unavailable": null,
         "needs": [
           "erlang"
         ],
-        "source": "Official RabbitMQ releases (checksum checked) with the management console (user guest, password guest)",
         "suggests": [],
-        "unavailable": null
+        "ports": [
+          {
+            "key": "rabbitmq.amqp",
+            "label": "AMQP",
+            "hint": "AMQP, what apps connect to",
+            "default": 5672
+          },
+          {
+            "key": "rabbitmq.management",
+            "label": "Management console",
+            "hint": "Its management console",
+            "default": 15672
+          }
+        ],
+        "local": false,
+        "uiPort": null,
+        "open": {
+          "label": "Open management console",
+          "port": "management",
+          "path": "/"
+        },
+        "keywords": [
+          "queue",
+          "amqp",
+          "message broker",
+          "jobs"
+        ],
+        "docs": "https://www.rabbitmq.com/docs"
       },
       {
-        "blurb": "Runs RabbitMQ",
         "id": "erlang",
         "label": "Erlang",
-        "needs": [],
+        "blurb": "Runs RabbitMQ",
         "source": "Official Erlang/OTP builds for Windows (checksum checked)",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "otp",
+          "rabbitmq"
+        ],
+        "docs": null
       },
       {
-        "blurb": "Runs Go code",
         "id": "go",
         "label": "Go",
-        "needs": [],
+        "blurb": "Runs Go code",
         "source": "Official Go releases from go.dev (checksum checked); go and gofmt work in LampRabit's terminal",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "golang"
+        ],
+        "docs": "https://go.dev/doc/"
       },
       {
-        "blurb": "Runs Rust code",
         "id": "rust",
         "label": "Rust",
+        "blurb": "Runs Rust code",
+        "source": "Rust stable through rustup, kept inside LampRabit's folder (not your ~/.cargo). It uses the MSVC toolchain when Visual Studio's C++ Build Tools are installed; without them the GNU one, which can't build most web frameworks (axum, actix)",
+        "unavailable": null,
         "needs": [],
-        "source": "Rust stable through rustup, kept inside LampRabit's folder (not your ~/.cargo), with the GNU toolchain, which needs no Visual Studio",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "cargo",
+          "rustup",
+          "rustc"
+        ],
+        "docs": "https://doc.rust-lang.org/"
       },
       {
-        "blurb": "Java builds",
         "id": "maven",
         "label": "Maven",
+        "blurb": "Java builds",
+        "source": "Apache Maven from Apache's mirror (SHA-512 checked); mvn works in LampRabit's terminal on the active Java",
+        "unavailable": null,
         "needs": [
           "java"
         ],
-        "source": "Apache Maven from Apache's mirror (SHA-512 checked); mvn works in LampRabit's terminal on the active Java",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "java",
+          "mvn",
+          "build"
+        ],
+        "docs": "https://maven.apache.org/guides/"
       },
       {
-        "blurb": "Java builds",
         "id": "gradle",
         "label": "Gradle",
+        "blurb": "Java builds",
+        "source": "Gradle's official distribution from services.gradle.org (SHA-256 checked); gradle works in LampRabit's terminal on the active Java",
+        "unavailable": null,
         "needs": [
           "java"
         ],
-        "source": "Gradle's official distribution from services.gradle.org (SHA-256 checked); gradle works in LampRabit's terminal on the active Java",
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "java",
+          "kotlin",
+          "build"
+        ],
+        "docs": "https://docs.gradle.org/current/userguide/userguide.html"
       },
       {
-        "blurb": "Version control",
         "id": "git",
         "label": "Git",
-        "needs": [],
+        "blurb": "Version control",
         "source": "MinGit, Git for Windows' official portable build (SHA-256 checked), for the Git tab, Clone and LampRabit's terminal. A Git already installed on the computer works too",
+        "unavailable": null,
+        "needs": [],
         "suggests": [],
-        "unavailable": null
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "version control",
+          "vcs",
+          "clone",
+          "mingit"
+        ],
+        "docs": "https://git-scm.com/doc"
+      },
+      {
+        "id": "bun",
+        "label": "Bun",
+        "blurb": "JavaScript runtime and packages",
+        "source": "Bun's official builds from GitHub (checksum checked); bun and bunx work in LampRabit's terminal, and projects with a bun.lock use it",
+        "unavailable": null,
+        "needs": [],
+        "suggests": [],
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "javascript",
+          "typescript",
+          "npm",
+          "bunx"
+        ],
+        "docs": "https://bun.sh/docs"
+      },
+      {
+        "id": "deno",
+        "label": "Deno",
+        "blurb": "JavaScript and TypeScript",
+        "source": "Deno's official builds from GitHub (checksum checked); deno works in LampRabit's terminal",
+        "unavailable": null,
+        "needs": [],
+        "suggests": [],
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "javascript",
+          "typescript"
+        ],
+        "docs": "https://docs.deno.com"
+      },
+      {
+        "id": "uv",
+        "label": "uv",
+        "blurb": "Python packages",
+        "source": "Astral's uv from GitHub (checksum checked); uv and uvx work in LampRabit's terminal, and the Pythons uv downloads stay inside LampRabit's folder",
+        "unavailable": null,
+        "needs": [],
+        "suggests": [],
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "python",
+          "pip",
+          "uvx",
+          "venv"
+        ],
+        "docs": "https://docs.astral.sh/uv/"
+      },
+      {
+        "id": "conda",
+        "label": "conda",
+        "blurb": "Python environments",
+        "source": "Miniforge, conda-forge's installer (checksum checked), installed into LampRabit's folder without changing PATH or your shell; conda and mamba work in LampRabit's terminal",
+        "unavailable": null,
+        "needs": [],
+        "suggests": [],
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "python",
+          "miniforge",
+          "mamba",
+          "environment"
+        ],
+        "docs": "https://docs.conda.io/"
+      },
+      {
+        "id": "karotx",
+        "label": "KarotX",
+        "blurb": "LampRabit's own database client",
+        "source": "Part of the LampRabit family. A single program from its GitHub releases (checksum checked); it opens with every local database already connected",
+        "unavailable": null,
+        "needs": [],
+        "suggests": [],
+        "ports": [
+          {
+            "key": "karotx.http",
+            "label": null,
+            "hint": "Its web interface, behind karotx.test",
+            "default": 8732
+          }
+        ],
+        "local": false,
+        "uiPort": "http",
+        "open": null,
+        "keywords": [
+          "database client",
+          "sql",
+          "gui",
+          "mysql",
+          "postgres",
+          "mongodb",
+          "redis"
+        ],
+        "docs": null
       }
-    ]
-  },
-  "settings": {
-    "addToPath": false,
-    "autoRestart": [
-      "n8n"
-    ],
-    "catchDumps": false,
-    "checkUpdates": true,
-    "closeToTray": true,
-    "defaultDatabase": "mariadb",
-    "developerName": "Sam",
-    "editor": "code",
-    "httpsByDefault": true,
-    "logKeep": 3,
-    "logMaxMb": 10,
-    "logTotalMb": 500,
-    "manageHosts": true,
-    "phpExtensions": {},
-    "phpWorkers": 4,
-    "ports": {
-      "apacheHttp": 8081,
-      "apacheHttps": 8444,
-      "caddyAdmin": 2019,
-      "caddyHttp": 8082,
-      "caddyHttps": 8445,
-      "clickhouseHttp": 8123,
-      "clickhouseTcp": 19000,
-      "dumps": 9912,
-      "elasticsearch": 9200,
-      "elasticsearchTransport": 9300,
-      "frankenphpAdmin": 2020,
-      "frankenphpHttp": 8083,
-      "frankenphpHttps": 8446,
-      "http": 80,
-      "https": 443,
-      "mailSmtp": 1025,
-      "mailUi": 8025,
-      "meilisearch": 7700,
-      "memcached": 11211,
-      "minio": 9110,
-      "minioConsole": 9111,
-      "mongodb": 27017,
-      "mysql": 3306,
-      "mysqlServer": 3307,
-      "n8n": 5678,
-      "neo4jBolt": 7687,
-      "neo4jHttp": 7474,
-      "nginxHttp": 8080,
-      "nginxHttps": 8443,
-      "ollama": 11434,
-      "opensearch": 9201,
-      "opensearchTransport": 9301,
-      "pgadmin": 5050,
-      "phpFpm": 9000,
-      "postgres": 5432,
-      "rabbitmq": 5672,
-      "rabbitmqManagement": 15672,
-      "redis": 6379,
-      "rustfs": 9100,
-      "rustfsConsole": 9101,
-      "tomcatHttp": 8180,
-      "tomcatShutdown": 8105,
-      "typesense": 8108
-    },
-    "profiles": [],
-    "rootDir": "C:\\lampRabit",
-    "routeMail": true,
-    "sites": {},
-    "startServicesOnLaunch": false,
-    "storage": {},
-    "tld": "test",
-    "versions": {
-      "adminer": null,
-      "apache": null,
-      "cloudflared": null,
-      "composer": null,
-      "mailpit": null,
-      "mariadb": null,
-      "memcached": null,
-      "mysql": null,
-      "nginx": null,
-      "ngrok": null,
-      "php": null,
-      "phpmyadmin": null,
-      "phpredisadmin": null,
-      "redis": null
-    },
-    "webServers": [
-      "apache"
     ]
   }
 }

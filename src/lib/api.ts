@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type ServiceKind = "apache" | "nginx" | "caddy" | "frankenphp" | "tomcat" | "postgres" | "pgadmin" | "mongodb" | "clickhouse" | "neo4j" | "meilisearch" | "typesense" | "rustfs" | "ollama" | "minio" | "elasticsearch" | "opensearch" | "n8n" | "rabbitmq" | "mariadb" | "mailpit" | "redis" | "memcached" | "mysql";
+export type ServiceKind = "apache" | "nginx" | "caddy" | "frankenphp" | "tomcat" | "postgres" | "pgadmin" | "mongodb" | "clickhouse" | "neo4j" | "meilisearch" | "typesense" | "rustfs" | "ollama" | "minio" | "elasticsearch" | "opensearch" | "n8n" | "rabbitmq" | "mariadb" | "mailpit" | "redis" | "memcached" | "mysql"
+  // A service that exists only as a manifest (not built in) has an id of its own.
+  | (string & {});
 export type Server = "apache" | "nginx" | "caddy" | "frankenphp";
 export const allServers: Server[] = ["apache", "nginx", "caddy", "frankenphp"];
 export type ServiceState = "stopped" | "starting" | "running" | "stopping" | "error";
@@ -52,7 +54,9 @@ export type Runtime =
   | "bun"
   | "deno"
   | "uv"
-  | "conda";
+  | "conda"
+  // The runtime of a service that exists only as a manifest.
+  | (string & {});
 // Labels come from the backend's catalog (catalog.rs), loaded once before the first render
 // (loadLabels), so a runtime is named in one place. An id the catalog doesn't name shows as
 // itself rather than as "undefined".
@@ -83,7 +87,16 @@ export interface ExtInfo {
   note: string | null;
 }
 
-export type TunnelProvider = "ngrok" | "cloudflare";
+export type TunnelProvider = "ngrok" | "cloudflare" | "cloudflare-domain";
+
+/** A saved ngrok authtoken: its name and last four characters, never the token. */
+export interface NgrokToken {
+  id: string;
+  label: string;
+  last4: string;
+  /** Shares use it unless another is picked. */
+  default: boolean;
+}
 
 export interface Tunnel {
   id: string;
@@ -122,6 +135,60 @@ export interface RuntimeInfo {
   unavailable: string | null;
   needs: string[];
   suggests: Runtime[];
+  /** Ports of a service that isn't built in, edited on its Settings card. */
+  ports: PortField[];
+  /** Added by the user from a file, so it can be removed. */
+  local: boolean;
+  /** Its web interface's port name (served at its .test domain). */
+  uiPort: string | null;
+  /** A page of its own to open from its card: a console, a query page. */
+  open: { label: string; port: string; path: string } | null;
+  /** Other words it's found by, and its documentation. */
+  keywords: string[];
+  docs: string | null;
+}
+
+export interface ConfigFileInfo {
+  label: string;
+  path: string;
+  /** Not yet: it's written when the service starts. */
+  exists: boolean;
+}
+
+/** What a service file does, for the user to approve before it's added (manifest.rs `Review`). */
+export interface ServiceReview {
+  id: string;
+  name: string;
+  blurb: string;
+  category: string;
+  homepage: string | null;
+  revision: number;
+  unavailable: string | null;
+  downloads: string | null;
+  checksum: string | null;
+  program: string | null;
+  args: string[];
+  /** A command-line tool's commands on PATH: "bunx → {{home}}/bun{{exe}} x". */
+  commands: string[];
+  files: string[];
+  /** Each port's label and default. */
+  ports: [string, number][];
+  needs: string[];
+}
+
+export interface ServiceFile {
+  review: ServiceReview;
+  /** A service the user added earlier has this id: adding updates it. */
+  replaces: boolean;
+}
+
+export interface PortField {
+  /** Its key in `ports.services`. */
+  key: string;
+  /** What it's for ("HTTP", "Console"); null for a service's only port. */
+  label: string | null;
+  hint: string | null;
+  default: number;
 }
 
 export interface RuntimeCatalog {
@@ -183,8 +250,55 @@ export interface GitTag {
   time: number;
 }
 
-export type GitStashAction = { kind: "save"; message: string; untracked: boolean } | { kind: "apply"; index: number } | { kind: "pop"; index: number } | { kind: "drop"; index: number };
-export type GitTagAction = { kind: "create"; name: string; message: string; commit: string | null } | { kind: "delete"; name: string } | { kind: "push"; name: string; remote: string };
+export type GitStashAction =
+  | { kind: "save"; message: string; untracked: boolean; staged?: boolean }
+  | { kind: "apply"; index: number }
+  | { kind: "pop"; index: number }
+  | { kind: "drop"; index: number }
+  | { kind: "branch"; index: number; name: string }
+  | { kind: "clear" };
+
+/** A service a project can use besides its database (binding.rs `Offer`). */
+export interface ServiceOffer {
+  service: Runtime;
+  name: string;
+  /** One service per role in a project: RustFS or MinIO for "storage". */
+  role: string;
+  roleLabel: string;
+  installed: boolean;
+  unavailable: string | null;
+  /** Its lines are in the project's file already, with LampRabit's values. */
+  bound: boolean;
+  /** The project's .env or .env.example names its variables. */
+  named: boolean;
+  file: string;
+  lines: [string, string][];
+  /** "composer: laravel/scout", added with it. */
+  packages: string[];
+  phpExtensions: string[];
+}
+
+/** A PostgreSQL extension; `installedVersion` is set when the database has it. */
+export interface PgExtension {
+  name: string;
+  defaultVersion: string;
+  installedVersion: string | null;
+  comment: string;
+  schema: string | null;
+}
+
+/** A file in a stash; `untracked` when it was a new file when it was stashed. */
+export interface GitStashFile extends GitCommitFile {
+  untracked: boolean;
+}
+export type GitTagAction =
+  | { kind: "create"; name: string; message: string; commit: string | null }
+  | { kind: "delete"; name: string }
+  | { kind: "push"; name: string; remote: string }
+  | { kind: "pushAll"; remote: string }
+  | { kind: "deleteRemote"; name: string; remote: string }
+  | { kind: "fetch"; remote: string }
+  | { kind: "branch"; name: string; branch: string };
 
 export interface GitRepoSettings {
   pull: "merge" | "rebase" | "ff-only" | null;
@@ -323,6 +437,27 @@ export interface ServiceInfo {
   problem: Problem | null;
   /** Running, but not started by LampRabit (the Ollama app): it can't be stopped here. */
   external: boolean;
+  /** How apps connect (a URL and .env lines), from the service's manifest. */
+  connection?: Connection | null;
+}
+
+/** An option a service's manifest declares (`settings:`), with its current value. */
+export interface ServiceOption {
+  name: string;
+  label: string;
+  description: string | null;
+  kind: "text" | "number" | "toggle" | "choice";
+  options: string[];
+  min: number | null;
+  max: number | null;
+  unit: string | null;
+  default: string;
+  value: string;
+}
+
+export interface Connection {
+  url: string;
+  env: [string, string][];
 }
 
 export interface Health {
@@ -336,6 +471,8 @@ export interface PortOwner {
   name: string;
   note: string | null;
   stoppable: boolean;
+  /** The Windows service it runs as: stopping the process isn't enough. */
+  service?: string | null;
 }
 
 export interface Problem {
@@ -517,10 +654,14 @@ export interface NewProject {
   optional: Record<string, boolean>;
   /** The user accepted the risky steps of a template that didn't ship with LampRabit. */
   approveRisky: boolean;
-  /** Node templates. */
+  /** Node templates, and other templates' Node steps (Laravel's frontend build). */
   node: string | null;
   packageManager: PackageManager | null;
+  /** Python templates: how the environment and packages are made. */
+  pythonManager?: PythonManager | null;
 }
+
+export type PythonManager = "pip" | "uv" | "conda";
 
 export interface TemplateVariable {
   id: string;
@@ -579,6 +720,8 @@ export interface ProjectTemplate {
   path: string | null;
   usesPhp: boolean;
   usesNode: boolean;
+  /** Some step runs Node (Laravel's frontend build), so the package manager is offered. */
+  nodeSteps?: boolean;
   /** Lowest Python / Java version, for templates that run on LampRabit's own. */
   python: string | null;
   java: string | null;
@@ -642,7 +785,9 @@ export interface StatusEvent {
   message: string | null;
 }
 
-export type LogService = "apache" | "nginx" | "caddy" | "frankenphp" | "tomcat" | "postgres" | "pgadmin" | "mongodb" | "clickhouse" | "neo4j" | "meilisearch" | "typesense" | "rustfs" | "ollama" | "minio" | "elasticsearch" | "opensearch" | "n8n" | "rabbitmq" | "php" | "mariadb" | "mysql" | "mailpit" | "redis" | "memcached" | "system" | "project" | "dumps";
+export type LogService = "apache" | "nginx" | "caddy" | "frankenphp" | "tomcat" | "postgres" | "pgadmin" | "mongodb" | "clickhouse" | "neo4j" | "meilisearch" | "typesense" | "rustfs" | "ollama" | "minio" | "elasticsearch" | "opensearch" | "n8n" | "rabbitmq" | "php" | "mariadb" | "mysql" | "mailpit" | "redis" | "memcached" | "system" | "project" | "dumps"
+  // A service that exists only as a manifest logs under its own id.
+  | (string & {});
 
 /** A raw log line from a service's output or one of its log files. */
 export interface RawLogLine {
@@ -711,6 +856,8 @@ export interface AppInfo {
   projectNode: string | null;
   framework: string | null;
   status: AppStatus;
+  /** Ready-made dev server commands: Laravel's composer run dev and php artisan serve, package.json's dev scripts. */
+  serveCommands: { label: string; command: string }[];
 }
 
 /** A command run for a project, from its run history. */
@@ -797,12 +944,9 @@ export interface Settings {
   rootDir: string;
   tld: string;
   ports: {
+    /** The primary web server's. */
     http: number;
     https: number;
-    /** MariaDB's port (the name predates MySQL support). */
-    mysql: number;
-    /** Oracle MySQL, next to MariaDB. */
-    mysqlServer: number;
     phpFpm: number;
     /** Each web server's own ports, used while another server is the primary one. */
     nginxHttp: number;
@@ -816,38 +960,12 @@ export interface Settings {
     frankenphpHttp: number;
     frankenphpHttps: number;
     frankenphpAdmin: number;
-    /** Tomcat's HTTP connector, behind the web servers. */
-    tomcatHttp: number;
-    tomcatShutdown: number;
-    postgres: number;
-    pgadmin: number;
-    mongodb: number;
-    clickhouseHttp: number;
-    clickhouseTcp: number;
-    neo4jHttp: number;
-    neo4jBolt: number;
-    meilisearch: number;
-    typesense: number;
-    rustfs: number;
-    rustfsConsole: number;
-    ollama: number;
-    minio: number;
-    minioConsole: number;
-    elasticsearch: number;
-    elasticsearchTransport: number;
-    opensearch: number;
-    opensearchTransport: number;
-    n8n: number;
-    rabbitmq: number;
-    rabbitmqManagement: number;
-    mailSmtp: number;
-    mailUi: number;
-    redis: number;
-    memcached: number;
     /** Where PHP's dump() sends dumps for Logs. */
     dumps: number;
     /** LampRabit's own MCP server over HTTP. */
     mcp: number;
+    /** Every service's ports, as "<service id>.<port name>" ("mailpit.ui"); the catalog has their labels and defaults. */
+    services: Record<string, number>;
   };
   versions: Partial<Record<Runtime, string | null>>;
   /** The web servers that run; the first is the primary one (main ports, localhost, tools). */
@@ -866,12 +984,21 @@ export interface Settings {
   profiles: StackProfile[];
   /** What `mysql`, new projects and the database tools use first. */
   defaultDatabase: Database;
+  /** The app each database opens in, by service id; absent means KarotX (or the first installed). */
+  dbClients?: Record<string, string>;
   /** Object storage folders by service id (RustFS, MinIO); data/<id> when absent. */
   storage: Record<string, string>;
+  /** Values of the options services declare in their manifest, by service then option (only those changed from the default). */
+  serviceOptions: Record<string, Record<string, string>>;
   /** Services (by id) started again when they crash, a few times in a row at most. */
   autoRestart: string[];
   /** dump() and dd() go to Logs instead of the page. */
   catchDumps: boolean;
+  /** The user's domain on Cloudflare for sharing at <project>.<domain>; empty when unset. */
+  cloudflareDomain?: string;
+  /** Saved ngrok tokens (names only) and the default's id: managed through their own commands. */
+  ngrokTokens?: { id: string; label: string; last4: string }[];
+  ngrokDefault?: string | null;
   /** LampRabit runs its MCP server over HTTP (ports.mcp). */
   mcpServer: boolean;
   /** Log files over logMaxMb are rotated, logKeep old copies kept, the folder under logTotalMb. */
@@ -988,6 +1115,15 @@ export const api = {
   startService: (kind: ServiceKind) => invoke<void>("start_service", { kind }),
   stopService: (kind: ServiceKind) => invoke<void>("stop_service", { kind }),
   restartService: (kind: ServiceKind) => invoke<void>("restart_service", { kind }),
+  serviceOptions: (kind: ServiceKind) => invoke<ServiceOption[]>("service_options", { kind }),
+  setServiceOption: (kind: ServiceKind, name: string, value: string) => invoke<ServiceOption[]>("set_service_option", { kind, name, value }),
+  inspectServiceFile: (path: string) => invoke<ServiceFile>("inspect_service_file", { path }),
+  serviceConfigFiles: (kind: ServiceKind) => invoke<ConfigFileInfo[]>("service_config_files", { kind }),
+  /** Every config file: services', php.ini per PHP version, Composer's, settings.toml, hosts. */
+  allConfigFiles: () => invoke<(ConfigFileInfo & { owner: string })[]>("all_config_files"),
+  /** The backend refuses without `approve`: the user must have seen the review. */
+  addServiceFile: (path: string, approve: boolean) => invoke<string>("add_service_file", { path, approve }),
+  removeLocalService: (id: string) => invoke<void>("remove_local_service", { id }),
   listSites: () => invoke<SitesInfo>("list_sites"),
   applySites: () => invoke<void>("apply_sites"),
   setSiteSsl: (name: string, ssl: boolean) => invoke<void>("set_site_ssl", { name, ssl }),
@@ -1026,6 +1162,8 @@ export const api = {
   projectDoctor: (name: string) => invoke<DoctorIssue[]>("project_doctor", { name }),
   mcpStatus: () => invoke<McpStatus>("mcp_status"),
   setMcpServer: (enabled: boolean) => invoke<void>("set_mcp_server", { enabled }),
+  /** The app a database opens in; null goes back to KarotX. Applies at once. */
+  setDbClient: (database: string, tool: string | null) => invoke<void>("set_db_client", { database, tool }),
   mcpConnect: (client: string, on: boolean) => invoke<string>("mcp_connect", { client, on }),
   doctorFix: (name: string, id: string) => invoke<string>("doctor_fix", { name, id }),
   gitVersion: () => invoke<string | null>("git_version"),
@@ -1045,8 +1183,13 @@ export const api = {
   gitSetRepoSettings: (name: string, settings: GitRepoSettings) => invoke<void>("git_set_repo_settings", { name, settings }),
   gitSync: (name: string, action: "fetch" | "pull" | "push", op?: string) => invoke<string>("git_sync", { name, action, op: op ?? null }),
   gitCancel: (op: string) => invoke<boolean>("git_cancel", { op }),
+  /** Pull a remote's branch into the current one, or push the current one to a named remote branch. */
+  gitSyncBranch: (name: string, pull: boolean, remote: string, branch: string, op?: string) => invoke<string>("git_sync_branch", { name, pull, remote, branch, op: op ?? null }),
+  gitRemoteTags: (name: string, remote: string) => invoke<string[]>("git_remote_tags", { name, remote }),
   gitStashes: (name: string) => invoke<GitStash[]>("git_stashes", { name }),
   gitStash: (name: string, action: GitStashAction) => invoke<string>("git_stash", { name, action }),
+  gitStashFiles: (name: string, index: number) => invoke<GitStashFile[]>("git_stash_files", { name, index }),
+  gitStashFileDiff: (name: string, index: number, path: string, untracked: boolean) => invoke<string>("git_stash_file_diff", { name, index, path, untracked }),
   gitStageHunk: (name: string, path: string, hunk: number, unstage: boolean) => invoke<void>("git_stage_hunk", { name, path, hunk, unstage }),
   gitResolve: (name: string, path: string, theirs: boolean) => invoke<void>("git_resolve", { name, path, theirs }),
   gitTags: (name: string) => invoke<GitTag[]>("git_tags", { name }),
@@ -1079,11 +1222,20 @@ export const api = {
   templateFromProject: (name: string) => invoke<string>("template_from_project", { name }),
   /** Checks and saves a template; returns its id. */
   saveTemplate: (yaml: string, replace: boolean) => invoke<string>("save_template", { yaml, replace }),
-  tunnelStart: (provider: TunnelProvider, site: string | null, port: number | null) =>
-    invoke<Tunnel>("tunnel_start", { provider, site, port }),
+  /** `ngrokToken`: a saved token's id; null uses the default one. */
+  tunnelStart: (provider: TunnelProvider, site: string | null, port: number | null, ngrokToken: string | null = null) =>
+    invoke<Tunnel>("tunnel_start", { provider, site, port, ngrokToken }),
   tunnelStop: (id: string) => invoke<void>("tunnel_stop", { id }),
   tunnelList: () => invoke<Tunnel[]>("tunnel_list"),
-  ngrokTokenSaved: () => invoke<boolean>("ngrok_token_saved"),
+  /** Saved ngrok authtokens (names only; the tokens stay in the system keychain). */
+  ngrokTokens: () => invoke<NgrokToken[]>("ngrok_tokens"),
+  /** Fails when Ngrok isn't installed, the name is taken, or it doesn't look like a token. */
+  addNgrokToken: (label: string, token: string) => invoke<void>("add_ngrok_token", { label, token }),
+  removeNgrokToken: (id: string) => invoke<void>("remove_ngrok_token", { id }),
+  setDefaultNgrokToken: (id: string) => invoke<void>("set_default_ngrok_token", { id }),
+  cloudflareConnected: () => invoke<boolean>("cloudflare_connected"),
+  /** Opens the browser to sign in to Cloudflare; resolves once that's finished. */
+  cloudflareLogin: () => invoke<void>("cloudflare_login"),
   nodeStatus: () => invoke<NodeStatus>("node_status"),
   nodeAvailable: () => invoke<NodeRelease[]>("node_available"),
   nodeInstall: (version: string) => invoke<void>("node_install", { version }),
@@ -1100,10 +1252,11 @@ export const api = {
   openInEditor: (dir: string) => invoke<void>("open_in_editor", { dir }),
   vcRuntimeStatus: () => invoke<{ applicable: boolean; installed: boolean; version: string | null }>("vc_runtime_status"),
   vcRuntimeInstall: () => invoke<void>("vc_runtime_install"),
-  setNgrokToken: (token: string | null) => invoke<void>("set_ngrok_token", { token }),
   /** Resolves to a note when browsers couldn't be covered (Linux without certutil). */
   trustCa: () => invoke<string | null>("trust_ca"),
   listDatabases: (engine: DbEngine) => invoke<string[]>("list_databases", { engine }),
+  pgExtensions: (database: string) => invoke<PgExtension[]>("pg_extensions", { database }),
+  setPgExtension: (database: string, name: string, action: "enable" | "disable" | "update") => invoke<void>("set_pg_extension", { database, name, action }),
   listBackups: () => invoke<Backup[]>("list_backups"),
   backupDatabase: (engine: DbEngine, database: string) => invoke<Backup>("backup_database", { engine, database }),
   restoreBackup: (engine: DbEngine, path: string, database: string) => invoke<void>("restore_backup", { engine, path, database }),
@@ -1132,6 +1285,19 @@ export const api = {
   checkPort: (port: number) => invoke<boolean>("check_port", { port }),
   portStatus: () => invoke<PortStatus[]>("port_status"),
   stopProcess: (pid: number) => invoke<void>("stop_process", { pid }),
+  /** Stops another stack's Windows service and sets it to start by hand (UAC prompt). */
+  stopWindowsService: (name: string) => invoke<void>("stop_windows_service", { name }),
+  /** Commands another install answers before LampRabit's (system PATH, Windows). */
+  pathShadows: () => invoke<{ command: string; path: string }[]>("path_shadows"),
+  /** LampRabit's commands first in the system PATH (UAC prompt). */
+  putCommandsFirst: () => invoke<void>("put_commands_first"),
+  /** NVM's Node first in the system PATH, ahead of another Node.js install (UAC prompt). */
+  putNodeFirst: () => invoke<void>("put_node_first"),
+  /** Starts the web server for a .test address before it opens, if needed. */
+  /** Starts what a .test address needs; returns the services it started. */
+  prepareUrl: (url: string) => invoke<string[]>("prepare_url", { url }),
+  /** The LampRabit folder and Composer's cache out of Windows Security scans (UAC prompt). */
+  excludeFromDefender: () => invoke<void>("exclude_from_defender"),
   clearProblem: (kind: ServiceKind) => invoke<void>("clear_problem", { kind }),
   diagnostics: (redact: boolean) => invoke<string>("diagnostics", { redact }),
   saveText: (path: string, contents: string) => invoke<void>("save_text", { path, contents }),
@@ -1147,6 +1313,12 @@ export const api = {
   projectFile: (name: string) => invoke<{ file: ProjectFile; matches: boolean } | null>("project_file", { name }),
   saveProjectFile: (name: string) => invoke<void>("save_project_file", { name }),
   applyProcesses: (start: string[], stop: string[]) => invoke<string[]>("apply_processes", { start, stop }),
+  projectServiceOffers: (name: string) => invoke<ServiceOffer[]>("project_service_offers", { name }),
+  templateServiceOffers: (template: string, name: string) => invoke<ServiceOffer[]>("template_service_offers", { template, name }),
+  /** Starts the service, makes the project's bucket, writes its .env lines; returns them. */
+  bindProjectService: (name: string, service: Runtime) => invoke<string[]>("bind_project_service", { name, service }),
+  /** How a new project's needs get met: [runtime id or "node", oldest version]. */
+  projectRequirements: (needs: [string, string | null][]) => invoke<Requirement[]>("project_requirements", { needs }),
   runtimeRequirements: (runtime: Runtime, version?: string) => invoke<Requirement[]>("runtime_requirements", { runtime, version: version ?? null }),
   runtimeCatalog: (runtime: Runtime, fresh = false) => invoke<Release[]>("runtime_catalog", { runtime, fresh }),
   installedRuntimes: () => invoke<InstalledRuntime[]>("installed_runtimes"),

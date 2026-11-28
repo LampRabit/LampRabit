@@ -132,7 +132,9 @@ pub(crate) async fn sync_sites(app: &AppHandle, state: &AppState) -> Result<()> 
         restart_web_servers(&app, state).await
     } else {
         let sites = sites::served(&settings, &layout);
-        if sites::needs_hosts_file(&settings) && !sites::hosts_in_sync(&sites) {
+        // "Manage hosts file" off means never touching it: the elevation prompt this
+        // brings up waited forever in the smoke test (macOS) or failed (Linux, no pkexec).
+        if settings.manage_hosts && sites::needs_hosts_file(&settings) && !sites::hosts_in_sync(&sites) {
             sites::update_hosts(&layout, &sites).await?;
             logs::system(&app, logs::Level::Info, "Hosts file updated");
         }

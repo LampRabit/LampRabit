@@ -14,11 +14,12 @@ use crate::{
     config::Server,
     configs,
     diagnose::{self, Probe, Problem},
+    manifest::{self, Check, Manifest},
     php::{self, PhpPools, PoolPlan},
     error::{Error, Result},
     logs::{self, Level},
     sites,
-    layout::{Layout, exe},
+    layout::Layout,
     procgroup::{self, ProcGroup},
     runtimes,
 };
@@ -32,8 +33,8 @@ const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_RESTARTS: u32 = 3;
 const RESTART_WINDOW: Duration = Duration::from_secs(300);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// Serialized as its id (`"mariadb"`, or a non-built-in manifest's id).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ServiceKind {
     Apache,
     Nginx,
@@ -69,35 +70,35 @@ pub enum ServiceKind {
     /// n8n, behind the web servers at n8n.test.
     N8n,
     Rabbitmq,
+    /// A service that exists only as a manifest (not built in): an index into
+    /// `manifest::extras()`.
+    Plugin(u16),
 }
 
-/// What every service has; the rest (launch, config, probes) is per service below.
-struct Def {
-    id: &'static str,
-    label: &'static str,
-    /// The service's own log in logs/, next to `<id>-output.log`.
-    log: &'static str,
-    /// How the health checks and the start-up wait ask whether it answers.
-    check: Check,
-    /// Takes a while to come up: it stays Starting until `check` passes, so nothing
-    /// (the UI, Start all, tools) treats it as ready while it's still loading.
-    slow: bool,
+impl Serialize for ServiceKind {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.id())
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Check {
-    /// An HTTP GET of this path; any answer counts (a 404 for / is fine).
-    Http(&'static str),
-    Tcp,
-    Mysql,
-    Postgres,
-    /// Send a line, expect a reply starting with this text.
-    Line(&'static [u8], &'static str),
+impl<'de> Deserialize<'de> for ServiceKind {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let id = String::deserialize(d)?;
+        Self::from_id(&id).ok_or_else(|| serde::de::Error::custom(format!("unknown service \"{id}\"")))
+    }
 }
+
 
 impl ServiceKind {
     pub fn all() -> Vec<Self> {
-        vec![Self::Apache, Self::Nginx, Self::Caddy, Self::Frankenphp, Self::Tomcat, Self::Mariadb, Self::Mysql, Self::Postgres, Self::Mongodb, Self::Clickhouse, Self::Neo4j, Self::Meilisearch, Self::Typesense, Self::Rustfs, Self::Minio, Self::Elasticsearch, Self::Opensearch, Self::Rabbitmq, Self::Ollama, Self::N8n, Self::Mailpit, Self::Redis, Self::Memcached, Self::Pgadmin]
+        let mut all = vec![Self::Apache, Self::Nginx, Self::Caddy, Self::Frankenphp, Self::Tomcat, Self::Mariadb, Self::Mysql, Self::Postgres, Self::Mongodb, Self::Clickhouse, Self::Neo4j, Self::Meilisearch, Self::Typesense, Self::Rustfs, Self::Minio, Self::Elasticsearch, Self::Opensearch, Self::Rabbitmq, Self::Ollama, Self::N8n, Self::Mailpit, Self::Redis, Self::Memcached, Self::Pgadmin];
+        // Only manifests of services: an added command-line tool never runs.
+        all.extend(manifest::extra_indexes().into_iter().filter(|&i| manifest::extra(i).kind == manifest::Kind::Service).map(Self::Plugin));
+        all
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::all().into_iter().find(|k| k.id() == id)
     }
 
     /// The web servers' services, in `Server::ALL` order.
@@ -122,46 +123,22 @@ impl ServiceKind {
         }
     }
 
-    fn def(self) -> Def {
-        use Check::*;
-        let (id, label, log, check, slow) = match self {
-            Self::Apache => ("apache", "Apache", "apache-error.log", Http("/"), false),
-            Self::Nginx => ("nginx", "Nginx", "nginx-error.log", Http("/"), false),
-            Self::Caddy => ("caddy", "Caddy", "caddy-error.log", Http("/"), false),
-            Self::Frankenphp => ("frankenphp", "FrankenPHP", "frankenphp-error.log", Http("/"), false),
-            // A 404 for / is fine: only apps under their own Host are deployed.
-            Self::Tomcat => ("tomcat", "Tomcat", "tomcat-output.log", Http("/"), false),
-            Self::Postgres => ("postgres", "PostgreSQL", "postgres-output.log", Postgres, false),
-            Self::Pgadmin => ("pgadmin", "pgAdmin", "pgadmin.log", Http("/misc/ping"), true),
-            Self::Mongodb => ("mongodb", "MongoDB", "mongodb-output.log", Tcp, false),
-            Self::Clickhouse => ("clickhouse", "ClickHouse", "clickhouse-output.log", Http("/ping"), false),
-            Self::Neo4j => ("neo4j", "Neo4j", "neo4j-output.log", Http("/"), true),
-            Self::Meilisearch => ("meilisearch", "Meilisearch", "meilisearch-output.log", Http("/health"), false),
-            Self::Typesense => ("typesense", "Typesense", "typesense-output.log", Http("/health"), false),
-            Self::Rustfs => ("rustfs", "RustFS", "rustfs-output.log", Http("/health"), false),
-            Self::Ollama => ("ollama", "Ollama", "ollama-output.log", Http("/api/version"), false),
-            Self::Minio => ("minio", "MinIO", "minio-output.log", Http("/minio/health/live"), false),
-            Self::Elasticsearch => ("elasticsearch", "Elasticsearch", "elasticsearch-output.log", Http("/"), true),
-            Self::Opensearch => ("opensearch", "OpenSearch", "opensearch-output.log", Http("/"), true),
-            Self::N8n => ("n8n", "n8n", "n8n-output.log", Http("/healthz"), true),
-            Self::Rabbitmq => ("rabbitmq", "RabbitMQ", "rabbitmq-output.log", Tcp, true),
-            Self::Mariadb => ("mariadb", "MariaDB", "mariadb-error.log", Mysql, false),
-            Self::Mysql => ("mysql", "MySQL", "mysql-error.log", Mysql, false),
-            Self::Mailpit => ("mailpit", "Mailpit", "mailpit-output.log", Http("/livez"), false),
-            Self::Redis => ("redis", "Redis", "redis-output.log", Line(b"PING\r\n", "+PONG"), false),
-            Self::Memcached => ("memcached", "Memcached", "memcached-output.log", Line(b"version\r\n", "VERSION"), false),
-        };
-        Def { id, label, log, check, slow }
+    /// Its manifest (src-tauri/services/<id>.yaml): label, ports, health check, launch.
+    pub fn manifest(self) -> &'static Manifest {
+        manifest::get(self.id()).unwrap_or_else(|| panic!("no manifest for {}", self.id()))
+    }
+
+    /// Takes a while to come up: it stays Starting until its health check passes, so
+    /// nothing (the UI, Start all, tools) treats it as ready while it's still loading.
+    fn slow(self) -> bool {
+        self.manifest().behaviour.slow
     }
 
     /// Services that need a lot of memory (a JVM, a model server, Erlang) or several seconds
     /// to start: "Start all", the tray and start-on-launch leave them out; they start from
     /// their own card or a stack profile that lists them.
     pub fn heavy(self) -> bool {
-        matches!(
-            self,
-            ServiceKind::Elasticsearch | ServiceKind::Opensearch | ServiceKind::Clickhouse | ServiceKind::Neo4j | ServiceKind::Ollama | ServiceKind::N8n | ServiceKind::Rabbitmq
-        )
+        self.manifest().behaviour.heavy
     }
 
     /// Web servers only run when Settings → Web server includes them.
@@ -170,85 +147,86 @@ impl ServiceKind {
     }
 
     pub fn id(self) -> &'static str {
-        self.def().id
+        match self {
+            Self::Apache => "apache",
+            Self::Nginx => "nginx",
+            Self::Caddy => "caddy",
+            Self::Frankenphp => "frankenphp",
+            Self::Tomcat => "tomcat",
+            Self::Postgres => "postgres",
+            Self::Pgadmin => "pgadmin",
+            Self::Mongodb => "mongodb",
+            Self::Clickhouse => "clickhouse",
+            Self::Neo4j => "neo4j",
+            Self::Meilisearch => "meilisearch",
+            Self::Typesense => "typesense",
+            Self::Rustfs => "rustfs",
+            Self::Ollama => "ollama",
+            Self::Minio => "minio",
+            Self::Elasticsearch => "elasticsearch",
+            Self::Opensearch => "opensearch",
+            Self::N8n => "n8n",
+            Self::Rabbitmq => "rabbitmq",
+            Self::Mariadb => "mariadb",
+            Self::Mysql => "mysql",
+            Self::Mailpit => "mailpit",
+            Self::Redis => "redis",
+            Self::Memcached => "memcached",
+            Self::Plugin(i) => &manifest::extra(i).id,
+        }
     }
 
     pub fn label(self) -> &'static str {
-        self.def().label
+        &self.manifest().name
     }
 
     /// Each service runs its own runtime, under the same id.
     fn runtime(self) -> &'static str {
-        self.def().id
+        self.id()
     }
 
     fn version(self, settings: &Settings) -> Option<String> {
         settings.versions.get(self.runtime()).cloned()
     }
 
+    /// What "Open config" opens: the manifest's `config` (its config file, or the data
+    /// folder for services configured on the command line).
     pub fn config_path(self, settings: &Settings, layout: &Layout) -> PathBuf {
-        match self {
-            Self::Apache => layout.etc("apache").join("httpd.conf"),
-            Self::Nginx => layout.etc("nginx").join("nginx.conf"),
-            Self::Caddy => layout.etc("caddy").join("Caddyfile"),
-            Self::Frankenphp => layout.etc("frankenphp").join("Caddyfile"),
-            Self::Tomcat => configs::tomcat_base(layout).join("conf").join("server.xml"),
-            // Configured on the command line; its data folder.
-            Self::Postgres => configs::postgres_data(settings, layout),
-            Self::Pgadmin => layout.data("pgadmin"),
-            Self::Mongodb => configs::mongodb_data(settings, layout),
-            Self::Clickhouse => layout.etc("clickhouse").join("config.xml"),
-            Self::Neo4j => layout.etc("neo4j").join("neo4j.conf"),
-            // Configured on the command line; their data folders.
-            Self::Meilisearch | Self::Typesense => layout.data(self.def().id),
-            Self::Rustfs => settings.storage_dir(layout, "rustfs"),
-            Self::Ollama => layout.data("ollama"),
-            Self::Minio => settings.storage_dir(layout, "minio"),
-            Self::Elasticsearch => layout.etc("elasticsearch").join("elasticsearch.yml"),
-            Self::Opensearch => layout.etc("opensearch").join("opensearch.yml"),
-            Self::N8n => layout.data("n8n"),
-            Self::Rabbitmq => layout.etc("rabbitmq").join("rabbitmq.conf"),
-            Self::Mariadb => layout.etc("mariadb").join("my.ini"),
-            Self::Mysql => layout.etc("mysql").join("my.ini"),
-            // Configured on the command line; their data folders.
-            Self::Mailpit => layout.data("mailpit"),
-            Self::Redis => layout.data("redis"),
-            Self::Memcached => layout.data("memcached"),
+        let m = self.manifest();
+        match m.config.as_ref() {
+            Some(config) => manifest::Ctx::any(m, settings, layout).text(config).ok().flatten().map(PathBuf::from).unwrap_or_else(|| layout.etc(self.id())),
+            None => match self {
+                Self::Tomcat => configs::tomcat_base(layout).join("conf").join("server.xml"),
+                _ => layout.etc(self.id()),
+            },
         }
     }
 
     /// The service's own error log (stdout/stderr go to `<id>-output.log`).
     pub fn log_path(self, layout: &Layout) -> PathBuf {
-        layout.logs().join(self.def().log)
+        layout.logs().join(self.manifest().log_file())
     }
 
+    /// The main port: the web servers' come from Settings → Web server (which one is
+    /// primary), the others' from their manifest.
     fn port(self, settings: &Settings) -> u16 {
-        match self {
-            Self::Apache => settings.server_ports(Server::Apache).0,
-            Self::Nginx => settings.server_ports(Server::Nginx).0,
-            Self::Caddy => settings.server_ports(Server::Caddy).0,
-            Self::Frankenphp => settings.server_ports(Server::Frankenphp).0,
-            Self::Tomcat => settings.ports.tomcat_http,
-            Self::Postgres => settings.ports.postgres,
-            Self::Pgadmin => settings.ports.pgadmin,
-            Self::Mongodb => settings.ports.mongodb,
-            Self::Clickhouse => settings.ports.clickhouse_http,
-            Self::Neo4j => settings.ports.neo4j_http,
-            Self::Meilisearch => settings.ports.meilisearch,
-            Self::Typesense => settings.ports.typesense,
-            Self::Rustfs => settings.ports.rustfs,
-            Self::Ollama => settings.ports.ollama,
-            Self::Minio => settings.ports.minio,
-            Self::Elasticsearch => settings.ports.elasticsearch,
-            Self::Opensearch => settings.ports.opensearch,
-            Self::N8n => settings.ports.n8n,
-            Self::Rabbitmq => settings.ports.rabbitmq,
-            Self::Mariadb => settings.ports.mysql,
-            Self::Mysql => settings.ports.mysql_server,
-            Self::Mailpit => settings.ports.mail_smtp,
-            Self::Redis => settings.ports.redis,
-            Self::Memcached => settings.ports.memcached,
+        match self.web_server() {
+            Some(server) => settings.server_ports(server).0,
+            None => {
+                let m = self.manifest();
+                m.main_port().and_then(|p| m.port(settings, p)).unwrap_or_default()
+            }
         }
+    }
+
+    /// How apps connect to it: a URL and .env lines.
+    pub fn connection(self, settings: &Settings, layout: &Layout) -> Option<manifest::ConnectionInfo> {
+        if self.web_server().is_some() {
+            let port = self.port(settings);
+            let url = format!("http://localhost{}", if port == 80 { String::new() } else { format!(":{port}") });
+            return Some(manifest::ConnectionInfo { env: vec![("APP_URL".into(), url.clone())], url });
+        }
+        manifest::connection(self.id(), settings, layout)
     }
 
     /// The port the service listens on (its main one), for checks outside the supervisor.
@@ -261,16 +239,17 @@ impl ServiceKind {
         matches!(self.probe(settings, client).await, Probe::Ok)
     }
 
-    /// Asks the service whether it answers, the way `def().check` says.
+    /// Asks the service whether it answers, the way its manifest's `health` says (on the
+    /// port it names: Mailpit's main port is SMTP, its health endpoint the web inbox's).
     async fn probe(self, settings: &Settings, client: &reqwest::Client) -> Probe {
-        // Mailpit's main port is SMTP; its health endpoint is on the web UI's.
-        let port = if self == Self::Mailpit { settings.ports.mail_ui } else { self.port(settings) };
-        match self.def().check {
-            Check::Http(path) => diagnose::probe_http(client, &format!("http://127.0.0.1:{port}{path}")).await,
-            Check::Tcp => diagnose::probe_tcp(port).await,
-            Check::Mysql => diagnose::probe_mysql(port).await,
-            Check::Postgres => diagnose::probe_postgres(port).await,
-            Check::Line(send, expect) => diagnose::probe_line(port, send, expect).await,
+        let m = self.manifest();
+        let port = |name: &str| if self.web_server().is_some() || name.is_empty() { self.port(settings) } else { m.port(settings, name).unwrap_or_default() };
+        match m.check_kind() {
+            Check::Http(p, path) => diagnose::probe_http(client, &format!("http://127.0.0.1:{}{path}", port(&p))).await,
+            Check::Tcp(p) => diagnose::probe_tcp(port(&p)).await,
+            Check::Mysql(p) => diagnose::probe_mysql(port(&p)).await,
+            Check::Postgres(p) => diagnose::probe_postgres(port(&p)).await,
+            Check::Line(p, send, expect) => diagnose::probe_line(port(&p), send.as_bytes(), &expect).await,
         }
     }
 }
@@ -307,6 +286,8 @@ pub struct ServiceInfo {
     pub external: bool,
     /// Left out of "Start all" (`ServiceKind::heavy`).
     pub heavy: bool,
+    /// How apps connect: a URL and .env lines (from its manifest).
+    pub connection: Option<manifest::ConnectionInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -340,21 +321,6 @@ struct LaunchSpec {
     /// `nginx -t`, `caddy validate`.
     test: Option<Vec<String>>,
 }
-
-/// Typesense's API key: it requires one, and this only listens on 127.0.0.1.
-pub const TYPESENSE_KEY: &str = "lamprabit";
-/// Object storage's access key and secret (RustFS, MinIO): local only, shown in the
-/// connection details.
-pub const STORAGE_KEY: &str = "lamprabit";
-pub const STORAGE_SECRET: &str = "lamprabit-secret";
-
-/// Caddy keeps state (autosave.json, certificates it would otherwise issue) in the user's
-/// config and data folders; LampRabit's stays under tmp/<id>, removed on uninstall.
-fn caddy_env(layout: &Layout, id: &str) -> Vec<(&'static str, String)> {
-    let dir = layout.tmp().join(id).to_string_lossy().into_owned();
-    vec![("XDG_CONFIG_HOME", dir.clone()), ("XDG_DATA_HOME", dir)]
-}
-
 /// The admin API port of Caddy and FrankenPHP, which reload and stop go through.
 fn admin_port(kind: ServiceKind, settings: &Settings) -> Option<u16> {
     match kind {
@@ -364,21 +330,32 @@ fn admin_port(kind: ServiceKind, settings: &Settings) -> Option<u16> {
     }
 }
 
-/// Ollama installed outside LampRabit, used when LampRabit has none of its own. It keeps
-/// its models where it always does, so the user's downloaded models stay available.
-fn system_ollama(settings: &Settings) -> Option<LaunchSpec> {
-    if settings.versions.get("ollama").is_some() {
+/// A copy installed outside LampRabit (its manifest's `external`), when there is one.
+pub fn external_program(kind: ServiceKind, settings: &Settings, layout: &Layout) -> Option<PathBuf> {
+    let m = kind.manifest();
+    let x = m.external.as_ref()?;
+    let ctx = manifest::Ctx::any(m, settings, layout);
+    ctx.args(&x.paths).ok()?.into_iter().map(PathBuf::from).find(|p| p.exists())
+}
+
+/// That copy's command line, used while LampRabit has none of its own.
+fn external_spec(kind: ServiceKind, settings: &Settings, layout: &Layout) -> Option<LaunchSpec> {
+    if kind.version(settings).is_some() {
         return None;
     }
-    let program = runtimes::ollama_elsewhere()?;
+    let m = kind.manifest();
+    let x = m.external.as_ref()?;
+    let program = external_program(kind, settings, layout)?;
+    let ctx = manifest::Ctx::any(m, settings, layout);
+    let env: Vec<(&'static str, String)> = x.env.iter().filter_map(|(k, v)| ctx.pick(v).and_then(|v| ctx.render(v).ok()).map(|v| (k.as_str(), v))).collect();
     Some(LaunchSpec {
         cwd: program.parent().map(Path::to_path_buf).unwrap_or_default(),
+        args: ctx.args(&x.args).ok()?,
         program,
-        args: vec!["serve".into()],
         test: None,
         stop_cmd: None,
         path_prepend: vec![],
-        env: vec![("OLLAMA_HOST", format!("127.0.0.1:{}", settings.ports.ollama))],
+        env,
     })
 }
 
@@ -388,458 +365,136 @@ fn answers(port: u16) -> bool {
 }
 
 fn launch_spec(kind: ServiceKind, settings: &Settings, layout: &Layout) -> Result<LaunchSpec> {
-    if kind == ServiceKind::Ollama
-        && let Some(spec) = system_ollama(settings) {
-            return Ok(spec);
+    let m = kind.manifest();
+    if let Some(spec) = external_spec(kind, settings, layout) {
+        return Ok(spec);
+    }
+    // A half-finished install (n8n's npm step, an interrupted download) has no marker yet.
+    if let Some(binary) = manifest::Ctx::new(m, settings, layout)?.binary()
+        && !binary.exists() {
+            return Err(Error::msg(format!("{}'s install isn't complete (it may still be installing). Start it once it has finished, or reinstall it on the Services page.", m.name)));
         }
-    let version = kind
-        .version(settings)
-        .ok_or_else(|| Error::msg(format!("{} is not installed", kind.label())))?;
-    let home = layout.bin(kind.runtime(), &version);
-    let path = |p: PathBuf| p.to_string_lossy().into_owned();
+    manifest_spec(kind, settings, layout)
+}
 
-    let spec = match kind {
-        ServiceKind::Apache => LaunchSpec {
-            program: home.join("bin").join(exe("httpd")),
-            args: {
-                let mut args = vec!["-d".into(), path(home.clone()), "-f".into(), path(layout.etc("apache").join("httpd.conf"))];
-                // Outside Windows httpd forks into the background, and the supervisor would
-                // see it exit while the real server runs on untracked.
-                if !cfg!(windows) {
-                    args.extend(["-D".into(), "FOREGROUND".into()]);
-                }
-                args
-            },
-            test: Some(vec!["-d".into(), path(home.clone()), "-f".into(), path(layout.etc("apache").join("httpd.conf")), "-t".into()]),
-            cwd: home,
-            path_prepend: vec![],
-            stop_cmd: None,
-            env: vec![],
-        },
-        ServiceKind::Nginx => {
-            let prefix = format!("{}/", path(layout.tmp().join("nginx")));
-            let conf = path(layout.etc("nginx").join("nginx.conf"));
-            LaunchSpec {
-                program: home.join(exe("nginx")),
-                args: {
-                    let mut args = vec!["-p".into(), prefix.clone(), "-c".into(), conf.clone()];
-                    // Stay in the foreground, as on Windows (see Apache above).
-                    if !cfg!(windows) {
-                        args.extend(["-g".into(), "daemon off;".into()]);
+/// The command line of a service from its manifest's `run` and `stop`, with what it
+/// `needs` found and checked first.
+/// `{{needs.<id>.home}}` and `{{needs.<id>.bin}}` for a service at `version`: what it
+/// runs on, checked to be installed in a version that works.
+pub(crate) fn need_values(m: &Manifest, settings: &Settings, layout: &Layout, version: Option<&str>) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for need in m.needs.iter().filter(|n| n.applies(version)) {
+        let (home, bin) = need_home(m, need, settings, layout)?;
+        out.push((format!("needs.{}.home", need.runtime), home.to_string_lossy().into_owned()));
+        out.push((format!("needs.{}.bin", need.runtime), bin.to_string_lossy().into_owned()));
+    }
+    Ok(out)
+}
+
+fn manifest_spec(kind: ServiceKind, settings: &Settings, layout: &Layout) -> Result<LaunchSpec> {
+    let m: &'static Manifest = kind.manifest();
+    let mut ctx = manifest::Ctx::new(m, settings, layout)?;
+    let version = kind.version(settings);
+    for (k, v) in need_values(m, settings, layout, version.as_deref())? {
+        ctx.set(k, v);
+    }
+    for need in m.system_needs.iter().filter(|n| manifest::matches(&n.on)) {
+        if !std::env::var_os("PATH").is_some_and(|p| crate::apps::on_path(&need.command, &p)) {
+            return Err(Error::msg(need.hint.clone()));
+        }
+    }
+    if m.ui.is_some() {
+        let url = sites::tools(settings, layout).into_iter().find(|t| t.tool == Some(kind.id())).map(|t| t.url).unwrap_or_default();
+        ctx.set("ui.url", url);
+    }
+    let run = m.run.as_ref().ok_or_else(|| Error::msg(format!("{}'s manifest has no run section", m.name)))?;
+    let program = ctx.pick(&run.program).ok_or_else(|| Error::msg(format!("{} has no program for {}", m.name, manifest::platform())))?;
+    let stop_cmd = match &m.stop {
+        Some(stop) => {
+            let other = stop.if_installed.as_ref().map(|id| settings.versions.get(id).map(|v| (id, layout.bin(id, v))));
+            match other {
+                Some(None) => None,
+                found => {
+                    if let Some(Some((id, home))) = found {
+                        ctx.set(format!("runtime.{id}.home"), home.to_string_lossy());
                     }
-                    args
-                },
-                test: Some(vec!["-p".into(), prefix.clone(), "-c".into(), conf.clone(), "-t".into()]),
-                stop_cmd: Some((home.join(exe("nginx")), vec!["-p".into(), prefix, "-c".into(), conf, "-s".into(), "quit".into()])),
-                cwd: home,
-                path_prepend: vec![],
-                env: vec![],
+                    let mut command = ctx.args(&stop.command)?.into_iter();
+                    let program = PathBuf::from(command.next().unwrap_or_default());
+                    // A runtime that's set active but whose files are gone can't stop anything.
+                    (stop.if_installed.is_none() || program.exists()).then(|| (program, command.collect()))
+                }
             }
         }
-        // FrankenPHP is Caddy with PHP built in: the same commands, under its own name.
-        ServiceKind::Caddy | ServiceKind::Frankenphp => {
-            let id = kind.id();
-            let conf = path(kind.config_path(settings, layout));
-            let config = |cmd: &str| vec![cmd.into(), "--config".into(), conf.clone(), "--adapter".into(), "caddyfile".into()];
-            let admin = format!("127.0.0.1:{}", admin_port(kind, settings).unwrap_or_default());
-            let mut env = caddy_env(layout, id);
-            if kind == ServiceKind::Frankenphp {
-                env.push(("PHP_INI_SCAN_DIR", path(layout.etc("frankenphp").join("conf.d"))));
-            }
-            LaunchSpec {
-                program: home.join(exe(id)),
-                args: config("run"),
-                test: Some(config("validate")),
-                // Through the admin API: a clean shutdown on Windows too, where there's no SIGTERM.
-                stop_cmd: Some((home.join(exe(id)), vec!["stop".into(), "--address".into(), admin])),
-                cwd: home,
-                path_prepend: vec![],
-                env,
-            }
-        }
-        // Tomcat's own scripts (catalina.bat/.sh) only assemble this command; running Java
-        // directly keeps the supervisor on the real process and works the same everywhere.
-        ServiceKind::Tomcat => {
-            let java = configs::tomcat_java(settings, layout, &version)?;
-            let java_home = java.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
-            let base = configs::tomcat_base(layout);
-            let sep = if cfg!(windows) { ";" } else { ":" };
-            let classpath = format!("{}{sep}{}", path(home.join("bin").join("bootstrap.jar")), path(home.join("bin").join("tomcat-juli.jar")));
-            let args = |command: &str| -> Vec<String> {
-                vec![
-                    format!("-Dcatalina.home={}", path(home.clone())),
-                    format!("-Dcatalina.base={}", path(base.clone())),
-                    format!("-Djava.io.tmpdir={}", path(layout.tmp().join("tomcat").join("temp"))),
-                    "-Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager".into(),
-                    format!("-Djava.util.logging.config.file={}", path(base.join("conf").join("logging.properties"))),
-                    "-cp".into(),
-                    classpath.clone(),
-                    "org.apache.catalina.startup.Bootstrap".into(),
-                    command.into(),
-                ]
-            };
-            LaunchSpec {
-                program: java.clone(),
-                args: args("start"),
-                test: None,
-                // Bootstrap stop sends SHUTDOWN to the shutdown port: Tomcat undeploys its apps cleanly.
-                stop_cmd: Some((java, args("stop"))),
-                cwd: home.clone(),
-                path_prepend: vec![],
-                env: vec![("JAVA_HOME", path(java_home)), ("CATALINA_HOME", path(home.clone())), ("CATALINA_BASE", path(base.clone()))],
-            }
-        }
-        // PostgreSQL won't run with administrator rights, and LampRabit has them when UAC is off
-        // or it was started with "Run as administrator". pg_ctl starts it with those rights
-        // dropped; LampRabit's `--pg-elevated` mode runs pg_ctl, then stands in for the server
-        // (its output, and exiting when the server does) so the supervisor works as usual.
-        ServiceKind::Postgres if cfg!(windows) && procgroup::elevated() => {
-            let data = path(configs::postgres_data(settings, layout));
-            let bin = home.join("bin");
-            LaunchSpec {
-                program: std::env::current_exe()?,
-                args: vec![
-                    "--pg-elevated".into(),
-                    path(bin.join(exe("pg_ctl"))),
-                    data.clone(),
-                    settings.ports.postgres.to_string(),
-                    path(layout.tmp().join("postgres-pgctl.log")),
-                ],
-                test: None,
-                stop_cmd: Some((bin.join(exe("pg_ctl")), vec!["stop".into(), "-D".into(), data, "-m".into(), "fast".into(), "-s".into()])),
-                env: vec![],
-                cwd: home,
-                path_prepend: vec![],
-            }
-        }
-        ServiceKind::Postgres => {
-            let data = path(configs::postgres_data(settings, layout));
-            LaunchSpec {
-                program: home.join("bin").join(exe("postgres")),
-                // Only on 127.0.0.1, and no Unix socket: its default folder (/var/run/postgresql)
-                // usually doesn't exist or isn't writable, and clients get PGHOST from the shims.
-                args: vec![
-                    "-D".into(),
-                    data.clone(),
-                    "-p".into(),
-                    settings.ports.postgres.to_string(),
-                    "-c".into(),
-                    "listen_addresses=127.0.0.1".into(),
-                    "-c".into(),
-                    "unix_socket_directories=".into(),
-                ],
-                test: None,
-                // A fast shutdown: open connections are closed, nothing is lost.
-                stop_cmd: Some((home.join("bin").join(exe("pg_ctl")), vec!["stop".into(), "-D".into(), data, "-m".into(), "fast".into(), "-s".into()])),
-                env: if cfg!(target_os = "linux") { vec![("LD_LIBRARY_PATH", path(home.join("lib")))] } else { vec![] },
-                cwd: home,
-                path_prepend: vec![],
-            }
-        }
-        ServiceKind::Mongodb => {
-            let port = settings.ports.mongodb.to_string();
-            // A clean shutdown through mongosh when it's installed; otherwise the process is
-            // ended and MongoDB recovers from its journal on the next start.
-            let stop_cmd = settings.versions.get("mongosh").map(|v| layout.bin("mongosh", v).join("bin").join(exe("mongosh"))).filter(|p| p.exists()).map(|mongosh| {
-                (mongosh, vec!["--quiet".into(), "--port".into(), port.clone(), "--eval".into(), "try { db.getSiblingDB('admin').shutdownServer() } catch (e) {}".into()])
-            });
-            LaunchSpec {
-                program: home.join("bin").join(exe("mongod")),
-                args: vec!["--dbpath".into(), path(configs::mongodb_data(settings, layout)), "--port".into(), port, "--bind_ip".into(), "127.0.0.1".into()],
-                test: None,
-                stop_cmd,
-                cwd: home,
-                path_prepend: vec![],
-                env: vec![],
-            }
-        }
-        ServiceKind::Clickhouse => LaunchSpec {
-            program: home.join("usr").join("bin").join("clickhouse"),
-            args: vec!["server".into(), format!("--config-file={}", path(layout.etc("clickhouse").join("config.xml")))],
-            test: None,
-            stop_cmd: None,
-            cwd: layout.data("clickhouse"),
-            path_prepend: vec![],
-            env: vec![],
-        },
-        // Neo4j's own launcher in console mode (in the foreground), on the active Java.
-        ServiceKind::Neo4j => {
-            let java_home = configs::neo4j_java(settings, layout)?;
-            LaunchSpec {
-                program: home.join("bin").join(if cfg!(windows) { "neo4j.bat" } else { "neo4j" }),
-                args: vec!["console".into()],
-                test: None,
-                stop_cmd: None,
-                cwd: home.clone(),
-                path_prepend: vec![],
-                env: vec![("JAVA_HOME", path(java_home)), ("NEO4J_HOME", path(home.clone())), ("NEO4J_CONF", path(layout.etc("neo4j")))],
-            }
-        }
-        // Development mode: no master key, and its search preview at the root URL.
-        ServiceKind::Meilisearch => LaunchSpec {
-            program: home.join(exe("meilisearch")),
-            args: vec![
-                "--db-path".into(),
-                path(layout.data("meilisearch").join("data.ms")),
-                "--dump-dir".into(),
-                path(layout.data("meilisearch").join("dumps")),
-                "--http-addr".into(),
-                format!("127.0.0.1:{}", settings.ports.meilisearch),
-                "--env".into(),
-                "development".into(),
-                "--no-analytics".into(),
-            ],
-            test: None,
-            stop_cmd: None,
-            cwd: layout.data("meilisearch"),
-            path_prepend: vec![],
-            env: vec![],
-        },
-        // Typesense insists on an API key; a fixed local one, shown in the connection details.
-        ServiceKind::Typesense => LaunchSpec {
-            program: home.join("typesense-server"),
-            args: vec![
-                format!("--data-dir={}", path(layout.data("typesense"))),
-                format!("--api-key={}", TYPESENSE_KEY),
-                "--listen-address=127.0.0.1".into(),
-                format!("--api-port={}", settings.ports.typesense),
-                "--enable-cors".into(),
-            ],
-            test: None,
-            stop_cmd: None,
-            cwd: layout.data("typesense"),
-            path_prepend: vec![],
-            env: vec![],
-        },
-        ServiceKind::Rustfs => LaunchSpec {
-            program: home.join(exe("rustfs")),
-            args: vec![],
-            test: None,
-            stop_cmd: None,
-            cwd: home.clone(),
-            path_prepend: vec![],
-            env: vec![
-                ("RUSTFS_VOLUMES", path(settings.storage_dir(layout, "rustfs"))),
-                ("RUSTFS_ADDRESS", format!("127.0.0.1:{}", settings.ports.rustfs)),
-                ("RUSTFS_CONSOLE_ENABLE", "true".into()),
-                ("RUSTFS_CONSOLE_ADDRESS", format!("127.0.0.1:{}", settings.ports.rustfs_console)),
-                ("RUSTFS_ACCESS_KEY", STORAGE_KEY.into()),
-                ("RUSTFS_SECRET_KEY", STORAGE_SECRET.into()),
-            ],
-        },
-        // Its models in data/ollama, not the user's ~/.ollama (a separate Ollama keeps those).
-        ServiceKind::Ollama => LaunchSpec {
-            program: home.join(runtimes::Runtime::Ollama.marker()),
-            args: vec!["serve".into()],
-            test: None,
-            stop_cmd: None,
-            cwd: home.clone(),
-            path_prepend: vec![],
-            env: vec![
-                ("OLLAMA_HOST", format!("127.0.0.1:{}", settings.ports.ollama)),
-                ("OLLAMA_MODELS", path(layout.data("ollama").join("models"))),
-            ],
-        },
-        ServiceKind::Minio => LaunchSpec {
-            program: home.join(exe("minio")),
-            args: vec![
-                "server".into(),
-                path(settings.storage_dir(layout, "minio")),
-                "--address".into(),
-                format!("127.0.0.1:{}", settings.ports.minio),
-                "--console-address".into(),
-                format!("127.0.0.1:{}", settings.ports.minio_console),
-            ],
-            test: None,
-            stop_cmd: None,
-            cwd: home.clone(),
-            path_prepend: vec![],
-            env: vec![("MINIO_ROOT_USER", STORAGE_KEY.into()), ("MINIO_ROOT_PASSWORD", STORAGE_SECRET.into()), ("MINIO_UPDATE", "off".into())],
-        },
-        // Their own launchers, on their bundled Java, with LampRabit's config folder.
-        ServiceKind::Elasticsearch | ServiceKind::Opensearch => {
-            let id = kind.id();
-            let conf_var = if kind == ServiceKind::Opensearch { "OPENSEARCH_PATH_CONF" } else { "ES_PATH_CONF" };
-            LaunchSpec {
-                program: home.join(runtimes::Runtime::from_id(id).map(|r| r.marker()).unwrap_or_default()),
-                args: vec![],
-                test: None,
-                stop_cmd: None,
-                cwd: home.clone(),
-                path_prepend: vec![],
-                env: vec![(conf_var, path(layout.etc(id)))],
-            }
-        }
-        ServiceKind::N8n => {
-            if !home.join(runtimes::Runtime::N8n.marker()).exists() {
-                return Err(Error::msg("n8n is still being installed (npm is fetching its packages); start it once that's finished."));
-            }
-            let bin = runtimes::n8n_node(24)?;
-            let url = sites::tools(settings, layout).into_iter().find(|t| t.tool == Some("n8n")).map(|t| t.url).unwrap_or_default();
-            LaunchSpec {
-                program: bin.join(exe("node")),
-                args: vec![path(home.join("node_modules").join("n8n").join("bin").join("n8n")), "start".into()],
-                test: None,
-                stop_cmd: None,
-                cwd: layout.data("n8n"),
-                path_prepend: vec![bin.clone()],
-                env: vec![
-                    ("N8N_PORT", settings.ports.n8n.to_string()),
-                    ("N8N_LISTEN_ADDRESS", "127.0.0.1".into()),
-                    ("N8N_USER_FOLDER", path(layout.data("n8n"))),
-                    // Links and webhooks use its .test address, through the web server.
-                    ("N8N_EDITOR_BASE_URL", url.clone()),
-                    ("WEBHOOK_URL", url),
-                    ("N8N_SECURE_COOKIE", "false".into()),
-                    // Requests come through LampRabit's web server: trust its X-Forwarded-*
-                    // headers, so n8n sees https://n8n.test (its live editor checks the origin).
-                    ("N8N_PROXY_HOPS", "1".into()),
-                    ("N8N_DIAGNOSTICS_ENABLED", "false".into()),
-                    ("N8N_VERSION_NOTIFICATIONS_ENABLED", "false".into()),
-                    // Room for larger workflows than Node's default heap allows.
-                    ("NODE_OPTIONS", "--max-old-space-size=4096".into()),
-                    // Task runners need extra processes (and a Python venv for Python
-                    // code nodes) that drift out of sync on a local install.
-                    ("N8N_RUNNERS_ENABLED", "false".into()),
-                    // Binary data (files in workflows) on disk instead of in memory.
-                    ("N8N_DEFAULT_BINARY_DATA_MODE", "filesystem".into()),
-                    ("N8N_PAYLOAD_SIZE_MAX", "256".into()),
-                ],
-            }
-        }
-        // RabbitMQ's own launcher. On Windows it runs on LampRabit's Erlang (ERLANG_HOME);
-        // elsewhere on the system's.
-        ServiceKind::Rabbitmq => {
-            let mut env = vec![
-                ("RABBITMQ_BASE", path(layout.data("rabbitmq"))),
-                ("RABBITMQ_MNESIA_BASE", path(layout.data("rabbitmq").join("mnesia"))),
-                ("RABBITMQ_LOG_BASE", path(layout.logs().join("rabbitmq"))),
-                ("RABBITMQ_CONFIG_FILE", path(layout.etc("rabbitmq").join("rabbitmq.conf"))),
-                ("RABBITMQ_ENABLED_PLUGINS_FILE", path(layout.etc("rabbitmq").join("enabled_plugins"))),
-                ("RABBITMQ_NODENAME", "lamprabit@localhost".into()),
-                ("ERL_EPMD_ADDRESS", "127.0.0.1".into()),
-            ];
-            if cfg!(windows) {
-                let erlang = settings
-                    .versions
-                    .get("erlang")
-                    .ok_or_else(|| Error::msg("RabbitMQ runs on Erlang: install Erlang on the Services page (Queues → Erlang) first."))?;
-                env.push(("ERLANG_HOME", path(layout.bin("erlang", erlang))));
-            } else if !std::env::var_os("PATH").is_some_and(|p| crate::apps::on_path("erl", &p)) {
-                return Err(Error::msg(
-                    "RabbitMQ runs on Erlang, which isn't installed. Install it with your system's packages (sudo apt install erlang-nox, sudo dnf install erlang, or brew install erlang), then start RabbitMQ again.",
-                ));
-            }
-            let ctl = home.join("sbin").join(if cfg!(windows) { "rabbitmqctl.bat" } else { "rabbitmqctl" });
-            LaunchSpec {
-                program: home.join(runtimes::Runtime::Rabbitmq.marker()),
-                args: vec![],
-                test: None,
-                stop_cmd: Some((ctl, vec!["stop".into(), "-n".into(), "lamprabit@localhost".into()])),
-                cwd: home.clone(),
-                path_prepend: vec![],
-                env,
-            }
-        }
-        // pgAdmin's own entry point, on the Python of its virtual environment.
-        ServiceKind::Pgadmin => {
-            let package = runtimes::pgadmin_package(&home)
-                .ok_or_else(|| Error::msg("pgAdmin's install is incomplete. Remove it on the Services page and install it again."))?;
-            LaunchSpec {
-                program: runtimes::venv_python(&home.join("venv")),
-                args: vec![path(package.join("pgAdmin4.py"))],
-                test: None,
-                stop_cmd: None,
-                cwd: package,
-                path_prepend: vec![],
-                // Its output in our log right away rather than when Python's buffer fills.
-                // Desktop mode (no pgAdmin login), as its desktop app starts it.
-                env: vec![("PYTHONUNBUFFERED", "1".into()), ("PGADMIN_SERVER_MODE", "OFF".into())],
-            }
-        }
-        ServiceKind::Mariadb => {
-            let defaults = format!("--defaults-file={}", path(layout.etc("mariadb").join("my.ini")));
-            LaunchSpec {
-                program: home.join("bin").join(exe("mariadbd")),
-                // --defaults-file must be the first argument.
-                args: vec![defaults.clone()],
-                stop_cmd: Some((
-                    home.join("bin").join(exe("mariadb-admin")),
-                    vec![defaults, "--user=root".into(), "shutdown".into()],
-                )),
-                cwd: home,
-                path_prepend: vec![],
-                env: vec![],
-                test: None,
-            }
-        }
-        ServiceKind::Mysql => {
-            let defaults = format!("--defaults-file={}", path(layout.etc("mysql").join("my.ini")));
-            let compat = home.join("lib").join("compat");
-            LaunchSpec {
-                program: home.join("bin").join(exe("mysqld")),
-                // --defaults-file must be the first argument; --console keeps errors on
-                // stderr on Windows, where they'd otherwise only go to the event log.
-                args: if cfg!(windows) { vec![defaults.clone(), "--console".into()] } else { vec![defaults.clone()] },
-                stop_cmd: Some((home.join("bin").join(exe("mysqladmin")), vec![defaults, "--user=root".into(), "shutdown".into()])),
-                cwd: home,
-                path_prepend: vec![],
-                // Where the libaio link goes when needed (see configs::mysql_libraries).
-                env: if cfg!(target_os = "linux") { vec![("LD_LIBRARY_PATH", path(compat))] } else { vec![] },
-                test: None,
-            }
-        }
-        ServiceKind::Mailpit => LaunchSpec {
-            program: home.join(exe("mailpit")),
-            args: vec![
-                "--smtp".into(),
-                format!("127.0.0.1:{}", settings.ports.mail_smtp),
-                "--listen".into(),
-                format!("127.0.0.1:{}", settings.ports.mail_ui),
-                "--database".into(),
-                path(layout.data("mailpit").join("mailpit.db")),
-                // Frameworks often send credentials even locally; accept anything.
-                "--smtp-auth-accept-any".into(),
-                "--smtp-auth-allow-insecure".into(),
-            ],
-            cwd: home,
-            path_prepend: vec![],
-            stop_cmd: None,
-            env: vec![],
-            test: None,
-        },
-        // In the foreground, data kept in data/redis. The Windows build is compiled with
-        // MSYS2, which reads C:/… paths; forward slashes avoid escaping trouble there.
-        ServiceKind::Redis => LaunchSpec {
-            program: home.join(exe("redis-server")),
-            args: vec![
-                "--bind".into(),
-                "127.0.0.1".into(),
-                "--port".into(),
-                settings.ports.redis.to_string(),
-                "--dir".into(),
-                path(layout.data("redis")).replace('\\', "/"),
-                "--daemonize".into(),
-                "no".into(),
-            ],
-            cwd: home,
-            path_prepend: vec![],
-            stop_cmd: None,
-            env: vec![],
-            test: None,
-        },
-        // Memory only: nothing to keep in data/memcached, which exists for consistency.
-        ServiceKind::Memcached => LaunchSpec {
-            program: home.join(exe("memcached")),
-            args: vec!["-l".into(), "127.0.0.1".into(), "-p".into(), settings.ports.memcached.to_string(), "-m".into(), "128".into()],
-            cwd: home,
-            path_prepend: vec![],
-            stop_cmd: None,
-            env: vec![],
-            test: None,
-        },
+        None => None,
     };
-    Ok(spec)
+    let env = run.env.iter().filter_map(|(k, v)| ctx.pick(v).map(|v| ctx.render(v).map(|v| (k.as_str(), v)))).collect::<Result<_>>()?;
+    // Elevated on Windows: LampRabit starts it and stands in for it (`run.elevated`).
+    if let Some(e) = run.elevated.as_ref().filter(|_| cfg!(windows) && procgroup::elevated()) {
+        let mut stop = ctx.args(&e.stop)?.into_iter();
+        let stop_program = stop.next().map(PathBuf::from);
+        return Ok(LaunchSpec {
+            program: std::env::current_exe()?,
+            args: ctx.args(&e.args)?,
+            cwd: ctx.home(),
+            path_prepend: vec![],
+            stop_cmd: stop_program.map(|p| (p, stop.collect())),
+            env: vec![],
+            test: None,
+        });
+    }
+    Ok(LaunchSpec {
+        program: PathBuf::from(ctx.render(program)?),
+        args: ctx.args(&run.args)?,
+        cwd: match run.cwd.as_ref().and_then(|c| ctx.pick(c)) {
+            Some(cwd) => PathBuf::from(ctx.render(cwd)?),
+            None => ctx.home(),
+        },
+        path_prepend: ctx.args(&run.path)?.into_iter().map(PathBuf::from).collect(),
+        stop_cmd,
+        env,
+        test: Some(ctx.args(&run.test)?).filter(|t| !t.is_empty()),
+    })
+}
+
+/// The folder of a runtime a service runs on (its home, and where its programs are), when
+/// it's installed in a version that works.
+fn need_home(m: &Manifest, need: &manifest::Need, settings: &Settings, layout: &Layout) -> Result<(PathBuf, PathBuf)> {
+    let label = match need.runtime.as_str() {
+        "java" => "Java",
+        "erlang" => "Erlang",
+        "node" => "Node.js",
+        "python" => "Python",
+        "postgres" => "PostgreSQL",
+        other => other,
+    };
+    let min = need.min.as_deref();
+    let wanted = min.map(|v| format!("{label} {v}")).unwrap_or_else(|| label.to_string());
+    // Node.js is NVM's, not a LampRabit runtime.
+    if need.runtime == "node" {
+        let major = min.and_then(|v| crate::version::numbers(v).first().copied()).unwrap_or(0) as u32;
+        let bin = runtimes::n8n_node(major)?;
+        return Ok((bin.clone(), bin));
+    }
+    let version = settings
+        .versions
+        .get(&need.runtime)
+        .ok_or_else(|| Error::msg(format!("{}. Install {wanted} on the Services page first.", need.why)))?;
+    let have = crate::version::numbers(version);
+    if let Some(min) = min {
+        let want = crate::version::numbers(min);
+        if have.iter().take(want.len()).cloned().collect::<Vec<_>>() < want {
+            return Err(Error::msg(format!("{} needs {label} {min} or newer, and the active {label} is {version}. Install {wanted} on the Services page.", m.name)));
+        }
+    }
+    if let Some(max) = need.max.as_deref() {
+        let top = crate::version::numbers(max);
+        if have.iter().take(top.len()).cloned().collect::<Vec<_>>() > top {
+            return Err(Error::msg(format!("{} works with {label} up to {max}, and the active {label} is {version}. Switch to an older {label} on the Services page.", m.name)));
+        }
+    }
+    let home = layout.bin(&need.runtime, version);
+    let bin = if need.runtime == "python" && cfg!(windows) { home.clone() } else { home.join("bin") };
+    Ok((home, bin))
 }
 
 /// Writes configs and does first-run setup for a service. Web servers return the PHP
@@ -874,98 +529,35 @@ async fn prepare(app: &AppHandle, kind: ServiceKind, settings: &Settings, layout
             tauri::async_runtime::spawn(async move { sync_hosts(&app, &settings, &layout, &sites).await });
             Ok(plan)
         }
-        ServiceKind::Mariadb => {
-            configs::write_mariadb(settings, layout)?;
-            configs::init_mariadb_data(settings, layout).await?;
-            Ok(vec![])
-        }
-        ServiceKind::Mysql => {
-            configs::mysql_libraries(&configs::mysql_home(settings, layout)?)?;
-            configs::write_mysql(settings, layout)?;
-            configs::init_mysql_data(settings, layout).await?;
-            Ok(vec![])
-        }
         ServiceKind::Tomcat => {
             configs::write_tomcat(settings, layout, &sites::tomcat_apps(settings, layout))?;
             Ok(vec![])
         }
-        ServiceKind::Postgres => {
-            configs::init_postgres_data(settings, layout).await?;
-            Ok(vec![])
-        }
-        ServiceKind::Mongodb => {
-            std::fs::create_dir_all(configs::mongodb_data(settings, layout))?;
-            Ok(vec![])
-        }
-        ServiceKind::Meilisearch | ServiceKind::Typesense | ServiceKind::Ollama => {
-            std::fs::create_dir_all(layout.data(kind.id()))?;
-            Ok(vec![])
-        }
-        ServiceKind::Rustfs | ServiceKind::Minio => {
-            let dir = settings.storage_dir(layout, kind.id());
-            std::fs::create_dir_all(&dir).map_err(|e| Error::msg(format!("Couldn't create {}'s storage folder {}: {e}", kind.label(), dir.display())))?;
-            Ok(vec![])
-        }
-        ServiceKind::Elasticsearch | ServiceKind::Opensearch => {
-            configs::write_search_engine(settings, layout, kind.id())?;
-            Ok(vec![])
-        }
-        ServiceKind::N8n => {
-            std::fs::create_dir_all(layout.data("n8n"))?;
-            Ok(vec![])
-        }
-        ServiceKind::Rabbitmq => {
-            configs::write_rabbitmq(settings, layout)?;
-            Ok(vec![])
-        }
-        ServiceKind::Clickhouse => {
-            configs::write_clickhouse(settings, layout)?;
-            std::fs::create_dir_all(layout.tmp().join("clickhouse"))?;
-            Ok(vec![])
-        }
-        ServiceKind::Neo4j => {
-            configs::write_neo4j(settings, layout)?;
-            Ok(vec![])
-        }
-        ServiceKind::Pgadmin => {
-            let version = kind.version(settings).unwrap_or_default();
-            let package = runtimes::pgadmin_package(&layout.bin("pgadmin", &version)).ok_or_else(|| Error::msg("pgAdmin's install is incomplete"))?;
-            configs::write_pgadmin(settings, layout, &package)?;
-            let python = runtimes::venv_python(&layout.bin("pgadmin", &version).join("venv"));
-            if let Err(e) = configs::register_pgadmin_server(settings, layout, &python, &package).await {
-                logs::system(app, Level::Warn, format!("Couldn't add LampRabit's PostgreSQL to pgAdmin; add it yourself (127.0.0.1, user root): {e}"));
+        _ => {
+            // Its manifest's `dirs` and `files`, library links, then a new data folder's set-up.
+            let m = kind.manifest();
+            manifest::Ctx::new(m, settings, layout)?.prepare()?;
+            crate::setup::libraries(m, settings, layout)?;
+            crate::setup::init(m, settings, layout).await?;
+            if let Err(e) = crate::setup::once(m, settings, layout).await {
+                logs::system(app, Level::Warn, format!("{}'s one-time step failed: {e}", m.name));
             }
-            Ok(vec![])
-        }
-        ServiceKind::Mailpit | ServiceKind::Redis | ServiceKind::Memcached => {
-            std::fs::create_dir_all(kind.config_path(settings, layout))?;
             Ok(vec![])
         }
     }
 }
 
-/// Every port a service will listen on.
+/// Every port a service will listen on: its manifest's, or for a web server its HTTP
+/// port, its HTTPS one when a site uses it, and Caddy's admin API.
 pub fn required_ports(kind: ServiceKind, settings: &Settings, layout: &Layout) -> Vec<u16> {
+    let Some(server) = kind.web_server() else {
+        return kind.manifest().port_numbers(settings);
+    };
     let mut ports = vec![kind.port(settings)];
-    match kind {
-        ServiceKind::Apache | ServiceKind::Nginx | ServiceKind::Caddy | ServiceKind::Frankenphp => {
-            let server = kind.web_server().unwrap();
-            if sites::served(settings, layout).iter().any(|s| s.ssl && s.server == server) {
-                ports.push(settings.server_ports(server).1);
-            }
-            ports.extend(admin_port(kind, settings));
-        }
-        ServiceKind::Tomcat => ports.push(settings.ports.tomcat_shutdown),
-        ServiceKind::Clickhouse => ports.push(settings.ports.clickhouse_tcp),
-        ServiceKind::Neo4j => ports.push(settings.ports.neo4j_bolt),
-        ServiceKind::Rustfs => ports.push(settings.ports.rustfs_console),
-        ServiceKind::Minio => ports.push(settings.ports.minio_console),
-        ServiceKind::Elasticsearch => ports.push(settings.ports.elasticsearch_transport),
-        ServiceKind::Opensearch => ports.push(settings.ports.opensearch_transport),
-        ServiceKind::Rabbitmq => ports.push(settings.ports.rabbitmq_management),
-        ServiceKind::Mailpit => ports.push(settings.ports.mail_ui),
-        _ => {}
+    if sites::served(settings, layout).iter().any(|s| s.ssl && s.server == server) {
+        ports.push(settings.server_ports(server).1);
     }
+    ports.extend(admin_port(kind, settings));
     ports
 }
 
@@ -1196,6 +788,9 @@ impl Supervisor {
 
     pub async fn list(&self, settings: &Settings, layout: &Layout) -> Vec<ServiceInfo> {
         let running = self.running.lock().await;
+        // A port conflict is over once its port is free again or no longer the service's
+        // (changed in Settings): the error goes without a restart.
+        self.problems.lock().unwrap().retain(|&kind, p| p.port.is_none_or(|port| !port_free(port) && required_ports(kind, settings, layout).contains(&port)));
         let problems = self.problems.lock().unwrap().clone();
         let health = self.health.lock().unwrap().clone();
         ServiceKind::all()
@@ -1205,8 +800,9 @@ impl Supervisor {
                 let installed = launch_spec(kind, settings, layout)
                     .map(|s| s.program.exists())
                     .unwrap_or(false);
-                // The Ollama app usually serves on its own; that counts as running.
-                let external = handle.is_none() && kind == ServiceKind::Ollama && installed && answers(kind.port(settings));
+                // A copy installed outside LampRabit (the Ollama app) usually serves on its
+                // own; that counts as running.
+                let external = handle.is_none() && kind.manifest().external.is_some() && installed && answers(kind.port(settings));
                 ServiceInfo {
                     kind,
                     label: kind.label(),
@@ -1222,6 +818,7 @@ impl Supervisor {
                     health: handle.filter(|h| h.state == ServiceState::Running).and_then(|_| health.get(&kind).cloned()),
                     problem: problems.get(&kind).cloned(),
                     heavy: kind.heavy(),
+                    connection: kind.connection(settings, layout),
                 }
             })
             .collect()
@@ -1233,6 +830,11 @@ impl Supervisor {
 
     fn set_problem(&self, kind: ServiceKind, problem: Problem) {
         self.problems.lock().unwrap().insert(kind, problem);
+    }
+
+    /// The services running now (or starting).
+    pub async fn running_kinds(&self) -> std::collections::HashSet<ServiceKind> {
+        self.running.lock().await.keys().copied().collect()
     }
 
     /// PIDs of everything LampRabit runs, to recognise its own ports.
@@ -1372,23 +974,17 @@ impl Supervisor {
                 return Err(Error::msg(message));
             }
         }
-        let upgrade_from = if kind == ServiceKind::Mariadb {
-            match configs::mariadb_version_guard(settings, layout) {
-                Ok(previous) => previous,
-                Err(e) => {
-                    self.set_problem(
-                        kind,
-                        Problem::new("MariaDB data is from a newer version", e.to_string(), &["Switch back on the Services page."]),
-                    );
-                    return Err(e);
-                }
+        // Its data from a newer release line would be damaged by an older one.
+        let upgrade_from = match crate::setup::guard(kind.manifest(), settings, layout) {
+            Ok(previous) => previous,
+            Err(e) => {
+                self.set_problem(kind, Problem::new(&format!("{} data is from a newer version", kind.label()), e.to_string(), &["Switch back on the Services page."]));
+                return Err(e);
             }
-        } else {
-            None
         };
         let plan = prepare(app, kind, settings, layout).await?;
-        if kind == ServiceKind::Mariadb && upgrade_from.is_none() && !configs::mariadb_marker_exists(layout) {
-            configs::write_mariadb_marker(settings, layout);
+        if upgrade_from.is_none() {
+            crate::setup::mark_new(kind.manifest(), settings, layout)?;
         }
         if kind.web_server().is_some() {
             if let Some(output) = server_config_test(&spec).await {
@@ -1454,7 +1050,7 @@ impl Supervisor {
             Level::Info,
             format!("{} started (PID {}, port {port})", kind.label(), child.id().unwrap_or_default()),
         );
-        let slow = kind.def().slow;
+        let slow = kind.slow();
         let state = if slow { ServiceState::Starting } else { ServiceState::Running };
         self.running.lock().await.insert(
             kind,
@@ -1494,28 +1090,28 @@ impl Supervisor {
                 let _ = app.emit("service-health", kind);
             });
         }
-        if kind == ServiceKind::Postgres {
+        // Once it answers: the upgrade after a move to a newer release line, then its
+        // `after_start` commands.
+        if upgrade_from.is_some() || !kind.manifest().after_start.is_empty() {
             let (app, settings, layout) = (app.clone(), settings.clone(), layout.clone());
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = configs::postgres_root_role(&settings, &layout).await {
-                    logs::system(&app, Level::Warn, format!("Couldn't add the root role to PostgreSQL: {e}"));
-                }
-            });
-        }
-        if let Some(previous) = upgrade_from {
-            let (app, settings, layout) = (app.clone(), settings.clone(), layout.clone());
-            let port = settings.ports.mysql;
-            tauri::async_runtime::spawn(async move {
-                for _ in 0..60 {
-                    if matches!(diagnose::probe_mysql(port).await, Probe::Ok) {
+                let client = reqwest::Client::new();
+                for _ in 0..120 {
+                    if kind.probe_now(&settings, &client).await {
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
-                logs::system(&app, Level::Info, format!("Upgrading MariaDB system tables from {previous}"));
-                match configs::mariadb_upgrade(&settings, &layout).await {
-                    Ok(_) => logs::system(&app, Level::Info, "MariaDB upgrade finished"),
-                    Err(e) => logs::system(&app, Level::Error, e.to_string()),
+                let m = kind.manifest();
+                if let Some(previous) = upgrade_from {
+                    logs::system(&app, Level::Info, format!("Upgrading {}'s data from {previous}", m.name));
+                    match crate::setup::upgrade(m, &settings, &layout).await {
+                        Ok(_) => logs::system(&app, Level::Info, format!("{} upgrade finished", m.name)),
+                        Err(e) => logs::system(&app, Level::Error, e.to_string()),
+                    }
+                }
+                if let Err(e) = crate::setup::after_start(m, &settings, &layout).await {
+                    logs::system(&app, Level::Warn, format!("{}'s start-up step failed: {e}", m.name));
                 }
             });
         }
@@ -1711,8 +1307,124 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtimes::Runtime;
 
     const MIN: u64 = 60_000;
+
+    const ECHO: &str = r#"
+schema: 1
+id: echo
+name: Echo
+category: tools
+blurb: Says things back
+source:
+  github: someone/echo
+  assets:
+    windows: { file: "echo-{version}-windows.zip", archive: zip }
+    linux: { file: "echo-{version}-linux.tar.gz", archive: targz }
+    macos: { file: "echo-{version}-macos.tar.gz", archive: targz }
+binary: "echo{{exe}}"
+ports:
+  http: { default: 7000, label: Web }
+run:
+  program: "{{home}}/echo{{exe}}"
+  args: [--port, "{{port.http}}"]
+health: { http: { path: /health } }
+"#;
+
+    /// Registers the community service once for every test that needs it (they share the
+    /// process, and ids must be unique).
+    fn echo() -> u16 {
+        static INDEX: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        *INDEX.get_or_init(|| manifest::register(manifest::parse(ECHO, false).unwrap()).unwrap())
+    }
+
+    #[test]
+    fn a_manifest_only_service_works_without_an_enum_variant() {
+        let i = echo();
+        let kind = ServiceKind::from_id("echo").unwrap();
+        assert_eq!(kind, ServiceKind::Plugin(i));
+        assert_eq!(serde_json::to_string(&kind).unwrap(), "\"echo\"");
+        assert_eq!(serde_json::from_str::<ServiceKind>("\"echo\"").unwrap(), kind);
+        assert_eq!(kind.label(), "Echo");
+
+        let runtime = Runtime::from_id("echo").unwrap();
+        assert_eq!(runtime, Runtime::Plugin(i));
+        assert_eq!(serde_json::from_str::<Runtime>("\"echo\"").unwrap(), runtime);
+        assert_eq!(runtime.marker(), PathBuf::from(if cfg!(windows) { "echo.exe" } else { "echo" }));
+        assert_eq!(crate::cmd::dependents(runtime), vec![kind]);
+
+        // Its default port is another service's and 7001 is busy: it gets 7002, kept on reinstall.
+        let mut settings = Settings::default();
+        settings.ports.services.insert("other.http".into(), 7000);
+        kind.manifest().assign_ports(&mut settings, |p| p != 7001);
+        assert_eq!(settings.ports.services.get("echo.http"), Some(&7002));
+        kind.manifest().assign_ports(&mut settings, |_| true);
+        assert_eq!(kind.port_of(&settings), 7002);
+
+        // It launches from its manifest once installed.
+        settings.versions.set("echo", Some("1.0".into()));
+        let layout = Layout::new(std::env::temp_dir().join("lr-plugin-service"));
+        let home = layout.bin("echo", "1.0");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(runtime.marker()), "").unwrap();
+        let spec = launch_spec(kind, &settings, &layout).unwrap();
+        assert_eq!(spec.program, home.join(runtime.marker()));
+        assert_eq!(spec.args, vec!["--port".to_string(), "7002".to_string()]);
+
+        // The Services page lists it in its category, with its port to edit.
+        let catalog = crate::catalog::catalog();
+        assert!(catalog.groups.iter().any(|g| g.id == "tools" && g.items.contains(&"echo")));
+        let info = catalog.runtimes.iter().find(|r| r.id == "echo").unwrap();
+        assert_eq!((info.ports[0].key.as_str(), info.ports[0].label.as_deref(), info.ports[0].default), ("echo.http", Some("Web"), 7000));
+    }
+
+    #[test]
+    fn local_service_files_load_update_and_hide() {
+        let _list = manifest::lock_extras();
+        let dir = std::env::temp_dir().join(format!("lr-local-services-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let put = |folder: &str, text: &str| {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join("service.yaml"), text).unwrap();
+        };
+        let local = ECHO.replace("id: echo", "id: echo-local");
+        put("echo-local", &local);
+        put("elsewhere", &ECHO.replace("id: echo", "id: echo-elsewhere"));
+        put("broken", "schema: 1\nid: broken\n");
+        let problems = manifest::load_local(&dir);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("doesn't match its folder")));
+        assert!(ServiceKind::from_id("echo-elsewhere").is_none());
+        let kind = ServiceKind::from_id("echo-local").unwrap();
+
+        // Adding the same id again updates that service in place.
+        let i = manifest::register(manifest::parse(&local.replace("name: Echo", "name: Echo 2"), false).unwrap()).unwrap();
+        assert_eq!(ServiceKind::Plugin(i), kind);
+        assert_eq!(kind.label(), "Echo 2");
+        // Removing hides it everywhere; adding it back reuses its index.
+        manifest::unregister("echo-local");
+        assert!(ServiceKind::from_id("echo-local").is_none() && Runtime::from_id("echo-local").is_none());
+        assert!(!crate::catalog::catalog().runtimes.iter().any(|r| r.id == "echo-local"));
+        assert_eq!(manifest::register(manifest::parse(&local, false).unwrap()).unwrap(), i);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_service_file_review_says_what_it_does() {
+        let r = manifest::parse(ECHO, false).unwrap().review();
+        assert_eq!(r.downloads.as_deref(), Some("GitHub releases of someone/echo"));
+        assert_eq!(r.checksum.as_deref(), Some("The SHA-256 GitHub reports for each file"));
+        assert_eq!(r.program.as_deref(), Some("{{home}}/echo{{exe}}"));
+        assert_eq!(r.args, vec!["--port", "{{port.http}}"]);
+        assert_eq!(r.ports, vec![("Web".to_string(), 7000)]);
+    }
+
+    #[test]
+    fn a_manifest_only_service_cant_take_a_built_in_id() {
+        let m = manifest::parse(&ECHO.replace("id: echo", "id: redis"), false).unwrap();
+        assert!(manifest::register(m).unwrap_err().to_string().contains("already has a service"));
+    }
 
     #[test]
     fn restart_budget_allows_three_then_stops() {
@@ -1747,8 +1459,8 @@ mod tests {
     fn slow_services_have_a_real_check() {
         // A bare TCP connect answers before a JVM service is ready; only RabbitMQ (no
         // HTTP on its AMQP port) is allowed that.
-        for kind in ServiceKind::all().into_iter().filter(|k| k.def().slow) {
-            assert!(matches!(kind.def().check, Check::Http(_)) || kind == ServiceKind::Rabbitmq, "{kind:?}");
+        for kind in ServiceKind::all().into_iter().filter(|k| k.slow()) {
+            assert!(matches!(kind.manifest().check_kind(), Check::Http(..)) || kind == ServiceKind::Rabbitmq, "{kind:?}");
         }
     }
 }

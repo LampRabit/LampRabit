@@ -24,6 +24,7 @@ use crate::{
     layout::Layout,
     runtimes::{self, Release, Runtime},
     services::{ServiceKind, ServiceState},
+    templates::DbEngine,
 };
 
 const PORT_SHIFT: u64 = 20_000;
@@ -41,7 +42,18 @@ pub fn options() -> Option<std::result::Result<Options, String>> {
         return Some(Err("usage: --smoke-test <empty folder> <runtime id>…".into()));
     };
     let mut runtimes = Vec::new();
-    for id in &args[at + 2..] {
+    let mut rest = args[at + 2..].iter();
+    while let Some(id) = rest.next() {
+        // `--service <file>`: a service that isn't built in (`lamprabit service try`).
+        if id == "--service" {
+            let Some(file) = rest.next() else { return Some(Err("--service needs a service file".into())) };
+            let added = std::fs::read_to_string(file).map_err(Error::from).and_then(|text| crate::manifest::parse(&text, false)).and_then(crate::manifest::register);
+            match added {
+                Ok(i) => runtimes.push(Runtime::Plugin(i)),
+                Err(e) => return Some(Err(format!("{file}: {e}"))),
+            }
+            continue;
+        }
         match Runtime::from_id(id) {
             Some(r) => runtimes.push(r),
             None => return Some(Err(format!("unknown runtime \"{id}\""))),
@@ -65,6 +77,11 @@ pub fn settings(options: &Options) -> Settings {
     }
     if let Ok(shifted) = serde_json::from_value(ports) {
         settings.ports = shifted;
+    }
+    for port in settings.ports.services.values_mut() {
+        if u64::from(*port) + PORT_SHIFT < 65_000 {
+            *port += PORT_SHIFT as u16;
+        }
     }
     let servers: Vec<_> = options.runtimes.iter().filter_map(|r| ServiceKind::all().into_iter().find(|k| k.id() == r.id())).filter_map(|k| k.web_server()).collect();
     if !servers.is_empty() {
@@ -142,13 +159,42 @@ async fn command_line(app: &AppHandle, with_project: bool) -> std::result::Resul
         return Err(Outcome::Failed("services, projects or logs didn't answer with a list".into()));
     }
     let mut notes = vec![format!("{} services, {} projects", services.as_array().map_or(0, Vec::len), projects.as_array().map_or(0, Vec::len))];
+    // `lamprabit files`: LampRabit's own settings and the hosts file are always listed.
+    let files = crate::control::call(&endpoint, "files", json!({})).await.map_err(fail)?;
+    let labels: Vec<&str> = files.as_array().into_iter().flatten().filter_map(|f| f["label"].as_str()).collect();
+    if !labels.contains(&"settings.toml") || !labels.contains(&"hosts") {
+        return Err(Outcome::Failed(format!("files didn't list settings.toml and hosts: {labels:?}")));
+    }
+    notes.push(format!("{} config files", labels.len()));
+    let restarted = crate::control::call(&endpoint, "restart_running", json!({})).await.map_err(fail)?;
+    if !restarted.is_array() {
+        return Err(Outcome::Failed(format!("restart_running didn't answer with a list: {restarted}")));
+    }
+    // PHP's extensions, when PHP is one of the runtimes under test.
+    // The extension manager only handles LampRabit's Windows builds; elsewhere it has to
+    // say so rather than list nothing.
+    if labels.contains(&"php.ini") && !cfg!(windows) {
+        match crate::control::call(&endpoint, "php.extensions", json!({})).await {
+            Err(e) if e.to_string().contains("Windows") => notes.push("PHP extensions: Windows only, says why".into()),
+            other => return Err(Outcome::Failed(format!("php.extensions outside Windows should say it's Windows only: {other:?}"))),
+        }
+    } else if labels.contains(&"php.ini") {
+        let ext = crate::control::call(&endpoint, "php.extensions", json!({})).await.map_err(fail)?;
+        let count = ext["extensions"].as_array().map_or(0, Vec::len);
+        if count == 0 {
+            return Err(Outcome::Failed(format!("php.extensions listed nothing: {ext}")));
+        }
+        notes.push(format!("PHP {} has {count} extensions", ext["version"].as_str().unwrap_or("?")));
+    }
     if let (true, Some(name)) = (with_project, projects.as_array().and_then(|p| p.first()).and_then(|p| p["name"].as_str())) {
         let issues = crate::control::call(&endpoint, "doctor", json!({"name": name})).await.map_err(fail)?;
         notes.push(format!("doctor on {name}: {} issues", issues.as_array().map_or(0, Vec::len)));
     }
-    let mcp = crate::mcp::answer(false, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_services", "arguments": {}}})).await;
-    if mcp.as_ref().is_none_or(|m| m["result"]["isError"] == true) {
-        return Err(Outcome::Failed(format!("the MCP tool call failed: {mcp:?}")));
+    for tool in ["list_services", "list_config_files"] {
+        let mcp = crate::mcp::answer(false, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {}}})).await;
+        if mcp.as_ref().is_none_or(|m| m["result"]["isError"] == true) {
+            return Err(Outcome::Failed(format!("the MCP tool {tool} failed: {mcp:?}")));
+        }
     }
     // `lamprabit logs --follow`: a line written now reaches a client that follows (the app
     // sends lines in batches, the client gets them one by one).
@@ -201,6 +247,15 @@ pub async fn run(app: AppHandle, options: Options) -> i32 {
         let started = Instant::now();
         let outcome = lifecycle(&app, kind).await;
         report.add(format!("service {}", kind.id()), started, outcome);
+    }
+    // Backups come back: a row written, backed up, dropped, restored and read again.
+    for (kind, engine) in [(ServiceKind::Mariadb, DbEngine::Mariadb), (ServiceKind::Mysql, DbEngine::Mysql), (ServiceKind::Postgres, DbEngine::Postgres)] {
+        if kinds.contains(&kind) {
+            let started = Instant::now();
+            let outcome = backup_round_trip(&app, kind, engine).await;
+            let _ = crate::stop_service(app.clone(), app.state::<AppState>(), kind).await;
+            report.add(format!("backup and restore ({})", kind.id()), started, outcome);
+        }
     }
     // The crash check on a quick, light service, when one was tested.
     let light = [ServiceKind::Redis, ServiceKind::Memcached, ServiceKind::Mailpit, ServiceKind::Meilisearch];
@@ -367,6 +422,56 @@ async fn lifecycle(app: &AppHandle, kind: ServiceKind) -> std::result::Result<St
         return Err(Outcome::Failed(format!("port {port} is still taken after Stop")));
     }
     Ok(format!("{took}, second start ignored, stopped, port {port} free"))
+}
+
+/// A database's backup brings its data back: a table with a row, backed up and dropped,
+/// then restored and read again, through the same code as the Backups panel.
+async fn backup_round_trip(app: &AppHandle, kind: ServiceKind, engine: DbEngine) -> std::result::Result<String, Outcome> {
+    if let Err(e) = crate::start_service(app.clone(), app.state::<AppState>(), kind).await {
+        return Err(why(app, kind, "start failed", Some(e.to_string())).await);
+    }
+    wait_healthy(app, kind).await?;
+    let (settings, layout) = app.state::<AppState>().snapshot().await;
+    let db = "lr_smoke_backup";
+    sql(&settings, &layout, engine, None, &format!("CREATE DATABASE {db}")).await?;
+    sql(&settings, &layout, engine, Some(db), "CREATE TABLE kept (x INT); INSERT INTO kept VALUES (42);").await?;
+    let backup = crate::backups::create(&settings, &layout, engine, db).await?;
+    sql(&settings, &layout, engine, None, &format!("DROP DATABASE {db}")).await?;
+    crate::backups::restore(&settings, &layout, engine, &backup.path, db).await?;
+    let back = sql(&settings, &layout, engine, Some(db), "SELECT x FROM kept").await?;
+    if !back.lines().any(|l| l.trim() == "42") {
+        return Err(Outcome::Failed(format!("the restored table reads {back:?}, not 42")));
+    }
+    let _ = std::fs::remove_file(&backup.path);
+    Ok(format!("{} bytes, restored", backup.size))
+}
+
+/// Runs SQL against LampRabit's server of that engine with its own client, as root.
+async fn sql(settings: &Settings, layout: &Layout, engine: DbEngine, db: Option<&str>, statement: &str) -> Result<String> {
+    let (program, mut args) = match engine {
+        DbEngine::Mariadb | DbEngine::Mysql => {
+            let family = if engine == DbEngine::Mariadb { crate::config::Database::Mariadb } else { crate::config::Database::Mysql };
+            let cnf = crate::configs::write_client_config(settings, layout, family)?;
+            (crate::configs::database_client(settings, layout, family)?, vec![format!("--defaults-extra-file={}", cnf.display()), "-N".into(), "-e".into(), statement.into()])
+        }
+        _ => {
+            let version = settings.versions.get("postgres").ok_or_else(|| Error::msg("PostgreSQL isn't installed"))?;
+            let psql = layout.bin("postgres", version).join("bin").join(crate::layout::exe("psql"));
+            let port = settings.ports.service("postgres.postgres").to_string();
+            (psql, vec!["-h".into(), "127.0.0.1".into(), "-p".into(), port, "-U".into(), "postgres".into(), "-d".into(), db.unwrap_or("postgres").into(), "-tAc".into(), statement.into()])
+        }
+    };
+    if let (Some(db), DbEngine::Mariadb | DbEngine::Mysql) = (db, engine) {
+        args.push(db.into());
+    }
+    let mut cmd = tokio::process::Command::new(&program);
+    cmd.args(&args);
+    crate::procgroup::prepare(&mut cmd);
+    let out = cmd.output().await.map_err(|e| Error::msg(format!("{}: {e}", program.display())))?;
+    if !out.status.success() {
+        return Err(Error::msg(format!("{statement}: {}", String::from_utf8_lossy(&out.stderr).trim())));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// What a domain answers through the web server's HTTP port.

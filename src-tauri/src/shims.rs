@@ -122,7 +122,7 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
     if let Some(home) = settings.versions.get("mongosh").map(|v| layout.bin("mongosh", v)) {
         let target = home.join("bin").join(exe("mongosh"));
         if target.exists() {
-            let args = if settings.ports.mongodb == 27017 { Vec::new() } else { vec!["--port".to_string(), settings.ports.mongodb.to_string()] };
+            let args = if settings.ports.service("mongodb.mongodb") == 27017 { Vec::new() } else { vec!["--port".to_string(), settings.ports.service("mongodb.mongodb").to_string()] };
             shim(&dir, "mongosh", &[Case { folder: None, target, args, env: Vec::new() }])?;
         }
     }
@@ -142,17 +142,11 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
             }
         }
     }
-    // sqlite3, and ClickHouse's client pointed at LampRabit's server.
-    if let Some(v) = settings.versions.get("sqlite") {
-        let target = layout.bin("sqlite", v).join(exe("sqlite3"));
-        if target.exists() {
-            shim(&dir, "sqlite3", &[Case { folder: None, target, args: Vec::new(), env: Vec::new() }])?;
-        }
-    }
+    // ClickHouse's client pointed at LampRabit's server (sqlite3's comes from its manifest).
     if let Some(v) = settings.versions.get("clickhouse") {
         let target = layout.bin("clickhouse", v).join("usr").join("bin").join("clickhouse");
         if target.exists() {
-            let args = vec!["client".to_string(), "--port".to_string(), settings.ports.clickhouse_tcp.to_string()];
+            let args = vec!["client".to_string(), "--port".to_string(), settings.ports.service("clickhouse.tcp").to_string()];
             shim(&dir, "clickhouse-client", &[Case { folder: None, target, args, env: Vec::new() }])?;
         }
     }
@@ -160,11 +154,11 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
     // installed on the computer.
     let ollama = match settings.versions.get("ollama") {
         Some(v) => Some(layout.bin("ollama", v).join(crate::runtimes::Runtime::Ollama.marker())),
-        None => crate::runtimes::ollama_elsewhere(),
+        None => crate::services::external_program(crate::services::ServiceKind::Ollama, settings, layout),
     };
     if let Some(target) = ollama
         && target.exists() {
-            let env = vec![("OLLAMA_HOST".to_string(), format!("127.0.0.1:{}", settings.ports.ollama))];
+            let env = vec![("OLLAMA_HOST".to_string(), format!("127.0.0.1:{}", settings.ports.service("ollama.api")))];
             shim(&dir, "ollama", &[Case { folder: None, target, args: Vec::new(), env }])?;
         }
     // Go's tools (Go finds its own root from where it runs); each project gets the
@@ -202,7 +196,7 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
     if let Some(home) = settings.versions.get("postgres").map(|v| layout.bin("postgres", v)) {
         let env = vec![
             ("PGHOST".to_string(), "127.0.0.1".to_string()),
-            ("PGPORT".to_string(), settings.ports.postgres.to_string()),
+            ("PGPORT".to_string(), settings.ports.service("postgres.postgres").to_string()),
             ("PGUSER".to_string(), "postgres".to_string()),
         ];
         for name in ["psql", "pg_dump", "pg_dumpall", "pg_restore", "createdb", "dropdb"] {
@@ -212,13 +206,18 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
             }
         }
     }
-    // Bun, Deno and uv are single programs; bunx is `bun x` and uvx is `uv tool run`.
-    for (runtime, name, args) in [("bun", "bun", &[][..]), ("bun", "bunx", &["x"][..]), ("deno", "deno", &[][..]), ("uv", "uv", &[][..]), ("uv", "uvx", &["tool", "run"][..])] {
-        let Some(v) = settings.versions.get(runtime) else { continue };
-        let target = layout.bin(runtime, v).join(exe(runtime));
-        if target.exists() {
-            let env = if runtime == "uv" { crate::runtimes::uv_env(layout) } else { Vec::new() };
-            shim(&dir, name, &[Case { folder: None, target, args: args.iter().map(|a| a.to_string()).collect(), env }])?;
+    // Command-line tools (Bun, Deno, uv, and any added from a file): their manifest's
+    // `commands`, for the active version.
+    for m in crate::manifest::built_ins().iter().chain(crate::manifest::extras()).filter(|m| m.kind == crate::manifest::Kind::Cli) {
+        let Ok(ctx) = crate::manifest::Ctx::new(m, settings, layout) else { continue };
+        for c in &m.commands {
+            let (Ok(Some(target)), Ok(args)) = (ctx.text(&c.program), ctx.args(&c.args)) else { continue };
+            let target = PathBuf::from(target);
+            if !target.exists() {
+                continue;
+            }
+            let env = c.env.iter().filter_map(|(k, v)| ctx.text(v).ok().flatten().map(|v| (k.clone(), v))).collect();
+            shim(&dir, &c.name, &[Case { folder: None, target, args, env }])?;
         }
     }
     // conda and mamba from Miniforge. `conda activate` needs conda's own shell setup, which
@@ -237,7 +236,7 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
     // redis-cli from the active Redis, pointed at LampRabit's port.
     let cli = settings.versions.redis.as_ref().map(|v| layout.bin("redis", v).join(exe("redis-cli")));
     if let Some(target) = cli.filter(|t| t.exists()) {
-        let args = vec!["-p".to_string(), settings.ports.redis.to_string()];
+        let args = vec!["-p".to_string(), settings.ports.service("redis.redis").to_string()];
         shim(&dir, "redis-cli", &[Case { folder: None, target, args, env: Vec::new() }])?;
     }
     Ok(dir)

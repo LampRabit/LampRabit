@@ -1,0 +1,31 @@
+schema: 1
+id: sqlite
+kind: cli
+name: SQLite
+category: databases
+blurb: File databases
+origin: The sqlite3 shell from sqlite.org (SHA3 checked). PHP has SQLite built in, so projects don't need this to use it; backups use it to copy safely
+homepage: https://www.sqlite.org
+license: Public domain
+docs: https://www.sqlite.org/cli.html
+keywords: [sqlite3, database, file]
+
+# sqlite.org lists every file in its download page as
+# PRODUCT,3.54.1,2026/sqlite-tools-win-x64-3540100.zip,6984432,<SHA3-256>
+# (no ARM Linux build).
+source:
+  page:
+    url: https://www.sqlite.org/download.html
+    text: true
+    link: "PRODUCT,(?P<version>[0-9.]+),(?P<link>[0-9]+/sqlite-tools-[a-z0-9-]+\\.zip),[0-9]+,(?P<sha3>[0-9a-f]+)"
+  assets:
+    windows-x64: { file: sqlite-tools-win-x64-, archive: zip }
+    windows-arm64: { file: sqlite-tools-win-arm64-, archive: zip }
+    linux-x64: { file: sqlite-tools-linux-x64-, archive: zip }
+    macos-x64: { file: sqlite-tools-osx-x64-, archive: zip }
+    macos-arm64: { file: sqlite-tools-osx-arm64-, archive: zip }
+binary: "sqlite3{{exe}}"
+
+commands:
+  - name: sqlite3
+    program: "{{home}}/sqlite3{{exe}}"

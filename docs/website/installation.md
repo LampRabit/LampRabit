@@ -40,7 +40,7 @@ Every runtime is checksum-checked before use. "LampRabit's builds" are built fro
 | OpenSearch | Yes | No (no macOS build) | Yes |
 | RustFS | Yes | Apple silicon only | Yes |
 | MinIO (last release, no longer maintained upstream) | Yes (LampRabit's build) | Yes (LampRabit's build) | Yes (LampRabit's build) |
-| RabbitMQ | Yes (with Erlang) | Yes (needs your system's Erlang: `brew install erlang`) | Yes (needs your system's Erlang: `sudo apt install erlang-nox`) |
+| RabbitMQ | Yes (with Erlang) | Yes (needs your system's Erlang: `brew install erlang`) | Yes (needs your system's Erlang 26.2+: on Ubuntu, `sudo add-apt-repository ppa:rabbitmq/rabbitmq-erlang` then `sudo apt install erlang-nox`; Ubuntu's own is too old) |
 | Ollama, n8n | Yes | Yes | Yes |
 | Git | Yes (MinGit), or your own Git | Your own Git (`xcode-select --install`) | Your own Git (`sudo apt install git`) |
 | Mailpit, phpMyAdmin, Adminer, phpPgAdmin, pgAdmin, phpRedisAdmin | Yes | Yes | Yes |

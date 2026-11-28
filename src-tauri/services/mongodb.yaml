@@ -1,0 +1,88 @@
+schema: 1
+id: mongodb
+name: MongoDB
+category: databases
+blurb: Stores your documents
+origin: Official MongoDB Community Server releases (checksum checked); each major version keeps its own data folder
+homepage: https://www.mongodb.com
+license: SSPL-1.0
+# MongoDB's own list of downloads (with SHA-256s): the newest of each major from 7 on,
+# Community editions ("base", on Linux "targeted", built per distribution).
+source:
+  json:
+    url: https://downloads.mongodb.org/full.json
+    items: versions
+    where: { production_release: "true" }
+    version: version
+    files: downloads
+    file: { target: "{var.target}", arch: "{var.arch}", edition: "{var.edition}" }
+    download: "{file.archive.url}"
+    sha256: "{file.archive.sha256}"
+    label: { from: lts_release, map: { "true": LTS }, else: "MongoDB {major}" }
+  versions: per-major
+  min: 7
+vars:
+  # A distribution between two supported releases uses the older build.
+  target:
+    - { value: windows, on: [windows-x64] }
+    - { value: macos, on: [macos] }
+    - { value: ubuntu2604, on: [linux], distro: [ubuntu], from: "26.04" }
+    - { value: ubuntu2404, on: [linux], distro: [ubuntu], from: "24.04" }
+    - { value: ubuntu2204, on: [linux], distro: [ubuntu], from: "22.04" }
+    - { value: debian13, on: [linux], distro: [debian], from: "13" }
+    - { value: debian12, on: [linux], distro: [debian], from: "12" }
+    - { value: rhel10, on: [linux], distro: [rhel, centos, rocky, almalinux, ol], from: "10" }
+    - { value: rhel93, on: [linux], distro: [rhel, centos, rocky, almalinux, ol], from: "9" }
+    - { value: rhel8, on: [linux], distro: [rhel, centos, rocky, almalinux, ol], from: "8" }
+    - { value: amazon2023, on: [linux], distro: [amzn], from: "2023" }
+    - { value: suse16, on: [linux], distro: [sles, opensuse-leap], from: "16" }
+    - { value: suse15, on: [linux], distro: [sles, opensuse-leap], from: "15" }
+    # Ubuntu-based (Mint, Pop!_OS…): the Ubuntu release they're built on.
+    - { value: ubuntu2204, on: [linux], like: ubuntu, codename: jammy }
+    - { value: ubuntu2404, on: [linux], like: ubuntu }
+    - { on: [linux], unavailable: "MongoDB publishes Linux builds for Ubuntu, Debian, RHEL and its rebuilds, Amazon Linux and SUSE; {distro} isn't one of them." }
+  arch:
+    - { value: x86_64, on: [x64] }
+    - { value: arm64, on: [macos-arm64] }
+    - { value: aarch64, on: [linux-arm64] }
+  edition:
+    - { value: targeted, on: [linux] }
+    - { value: base }
+binary: "bin/mongod{{exe}}"
+suggests: [karotx, mongosh, compass, mongotools]
+ports:
+  mongodb: { default: 27017, hint: "Document database" }
+# MongoDB upgrades its files one major version at a time and never downgrades them.
+data: per-major
+dirs: ["{{data}}"]
+run:
+  program: "{{home}}/bin/mongod{{exe}}"
+  args: [--dbpath, "{{data}}", --port, "{{port.mongodb}}", --bind_ip, 127.0.0.1]
+# A clean shutdown through mongosh when it's installed; otherwise the process is ended and
+# MongoDB recovers from its journal on the next start.
+stop:
+  if_installed: mongosh
+  command: ["{{runtime.mongosh.home}}/bin/mongosh{{exe}}", --quiet, --port, "{{port.mongodb}}", --eval, "try { db.getSiblingDB('admin').shutdownServer() } catch (e) {}"]
+health: { tcp: {} }
+config: "{{data}}"
+connection:
+  url: "mongodb://127.0.0.1:{{port.mongodb}}"
+  env:
+    DB_CONNECTION: mongodb
+    MONGODB_URI: "mongodb://127.0.0.1:{{port.mongodb}}"
+keywords: [nosql, document, database]
+docs: https://www.mongodb.com/docs/manual/
+# The Backups panel, with mongosh (listing) and the MongoDB Database Tools: a gzipped
+# archive of one database, which mongorestore can rename on the way back.
+backup:
+  extension: archive.gz
+  list:
+    program: "{{runtime.mongosh.home}}/bin/mongosh{{exe}}"
+    args: [--quiet, --port, "{{port.mongodb}}", --eval, "db.adminCommand({ listDatabases: 1, nameOnly: true }).databases.forEach(d => print(d.name))"]
+  skip: [admin, config, local]
+  dump:
+    - program: "{{runtime.mongotools.home}}/bin/mongodump{{exe}}"
+      args: ["--uri=mongodb://127.0.0.1:{{port.mongodb}}", "--db={{database}}", "--archive={{file}}", --gzip]
+  restore:
+    - program: "{{runtime.mongotools.home}}/bin/mongorestore{{exe}}"
+      args: ["--uri=mongodb://127.0.0.1:{{port.mongodb}}", "--archive={{file}}", --gzip, --drop, "--nsFrom={{original}}.*", "--nsTo={{database}}.*"]

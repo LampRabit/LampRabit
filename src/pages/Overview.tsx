@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePageActive } from "../lib/pageActive";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openPath } from "@tauri-apps/plugin-opener";
+import { openUrl } from "../lib/open";
 import {
   Activity as Pulse,
   AlertTriangle,
@@ -13,14 +14,17 @@ import {
   DatabaseZap,
   ExternalLink,
   Feather,
+  Package,
   FileCog,
   FileText,
-  FolderOpen,
   Keyboard,
   Layers,
   Layers3,
+  LayoutGrid,
+  LayoutList,
+  Grid3x3,
+  Save,
   Mail,
-  Moon,
   Pencil,
   Play,
   RotateCcw,
@@ -41,8 +45,6 @@ import {
   Flame,
   Cpu,
   Square,
-  Sun,
-  SunMedium,
   Table2,
   TerminalSquare,
   Trash2,
@@ -55,18 +57,18 @@ import {
   serviceLabels,
   type Database as DatabaseKind,
   type PortStatus,
+  type RuntimeInfo,
   type ServiceInfo,
   type ServiceKind,
   type Settings,
   type Site,
   type SitesInfo,
-  type Runtime,
 } from "../lib/api";
 import { readPref, useAppStore, writePref, type Activity, notifyError } from "../lib/store";
-import { toolUrl } from "../lib/tools";
-import { runtimeTiles } from "../components/runtimes";
+import { dbTools, preferredTool, toolUrl } from "../lib/tools";
+import { TILE, tileFor } from "../components/runtimes";
+import HomeProjects from "../components/HomeProjects";
 import { formatClock, formatUptime, useNow } from "../lib/time";
-import { randomQuote } from "../lib/quotes";
 import { connection, copyText, envText } from "../lib/connections";
 import { formatBytes, formatCpu, useUsage, useUsageSampler } from "../lib/usage";
 import { isServer, primaryServer, serverEnabled, startAllHint, useStack } from "../lib/stack";
@@ -74,42 +76,38 @@ import { useHotkeys } from "../lib/shortcuts";
 import { Button, Card, Pill, Segmented } from "../components/ui";
 import Menu from "../components/Menu";
 import ProblemPanel from "../components/ProblemPanel";
+import { FreePort, NeedsAttention, StatusStrip, conflictFor, holder, useIssues } from "../components/HomeStatus";
+import { useTunnels } from "../components/Tunnels";
 import ProfilesDialog, { ProfilesTransfer } from "../components/ProfilesDialog";
 import Sparkline from "../components/Sparkline";
 import { Kbd } from "../components/Dialog";
-
-const greetings = [
-  { until: 5, text: "Good evening", icon: Moon },
-  { until: 12, text: "Good morning", icon: Sun },
-  { until: 17, text: "Good afternoon", icon: SunMedium },
-  { until: 24, text: "Good evening", icon: Moon },
-];
+import { infoFor, serviceLink, useCatalog } from "../lib/catalog";
 
 const serviceMeta: Record<ServiceKind, { icon: typeof Feather; tile: string; blurb: string }> = {
-  apache: { icon: Feather, tile: "bg-rose-500/10 text-rose-500", blurb: "Web server for your local sites" },
-  nginx: { icon: ServerIcon, tile: "bg-emerald-600/10 text-emerald-600", blurb: "Fast web server for your local sites" },
-  caddy: { icon: ShieldCheck, tile: runtimeTiles.caddy.className, blurb: "Web server with a short config file" },
-  frankenphp: { icon: Flame, tile: runtimeTiles.frankenphp.className, blurb: "Web server with PHP built in" },
-  tomcat: { icon: Cpu, tile: runtimeTiles.tomcat.className, blurb: "Runs your Java web apps" },
-  mariadb: { icon: Database, tile: "bg-amber-600/12 text-amber-600", blurb: "Database server for your local sites" },
-  postgres: { icon: Database, tile: runtimeTiles.postgres.className, blurb: "PostgreSQL database server" },
-  pgadmin: { icon: Gauge, tile: runtimeTiles.pgadmin.className, blurb: "PostgreSQL admin in the browser" },
-  mongodb: { icon: Leaf, tile: runtimeTiles.mongodb.className, blurb: "Document database" },
-  clickhouse: { icon: BarChart3, tile: runtimeTiles.clickhouse.className, blurb: "Analytics database" },
-  neo4j: { icon: Network, tile: runtimeTiles.neo4j.className, blurb: "Graph database" },
-  meilisearch: { icon: Search, tile: runtimeTiles.meilisearch.className, blurb: "Search engine" },
-  typesense: { icon: Search, tile: runtimeTiles.typesense.className, blurb: "Search engine" },
-  rustfs: { icon: HardDrive, tile: runtimeTiles.rustfs.className, blurb: "S3 object storage" },
-  ollama: { icon: Bot, tile: runtimeTiles.ollama.className, blurb: "Local AI models" },
-  minio: { icon: HardDrive, tile: runtimeTiles.minio.className, blurb: "S3 object storage (unmaintained upstream)" },
-  elasticsearch: { icon: Search, tile: runtimeTiles.elasticsearch.className, blurb: "Search engine" },
-  opensearch: { icon: Search, tile: runtimeTiles.opensearch.className, blurb: "Search engine" },
-  n8n: { icon: Workflow, tile: runtimeTiles.n8n.className, blurb: "Workflow automation" },
-  rabbitmq: { icon: Inbox, tile: runtimeTiles.rabbitmq.className, blurb: "Message queue" },
-  mysql: { icon: DatabaseZap, tile: runtimeTiles.mysql.className, blurb: "Oracle MySQL, next to MariaDB" },
-  mailpit: { icon: Mail, tile: "bg-sky-500/10 text-sky-500", blurb: "Catches mail sent by your apps" },
-  redis: { icon: Zap, tile: "bg-red-500/10 text-red-500", blurb: "Cache, sessions and queues" },
-  memcached: { icon: Layers3, tile: "bg-teal-500/10 text-teal-600", blurb: "Memory cache for sessions and queries" },
+  apache: { icon: Feather, tile: TILE, blurb: "Web server for your local sites" },
+  nginx: { icon: ServerIcon, tile: TILE, blurb: "Fast web server for your local sites" },
+  caddy: { icon: ShieldCheck, tile: TILE, blurb: "Web server with a short config file" },
+  frankenphp: { icon: Flame, tile: TILE, blurb: "Web server with PHP built in" },
+  tomcat: { icon: Cpu, tile: TILE, blurb: "Runs your Java web apps" },
+  mariadb: { icon: Database, tile: TILE, blurb: "Database server for your local sites" },
+  postgres: { icon: Database, tile: TILE, blurb: "PostgreSQL database server" },
+  pgadmin: { icon: Gauge, tile: TILE, blurb: "PostgreSQL admin in the browser" },
+  mongodb: { icon: Leaf, tile: TILE, blurb: "Document database" },
+  clickhouse: { icon: BarChart3, tile: TILE, blurb: "Analytics database" },
+  neo4j: { icon: Network, tile: TILE, blurb: "Graph database" },
+  meilisearch: { icon: Search, tile: TILE, blurb: "Search engine" },
+  typesense: { icon: Search, tile: TILE, blurb: "Search engine" },
+  rustfs: { icon: HardDrive, tile: TILE, blurb: "S3 object storage" },
+  ollama: { icon: Bot, tile: TILE, blurb: "Local AI models" },
+  minio: { icon: HardDrive, tile: TILE, blurb: "S3 object storage (unmaintained upstream)" },
+  elasticsearch: { icon: Search, tile: TILE, blurb: "Search engine" },
+  opensearch: { icon: Search, tile: TILE, blurb: "Search engine" },
+  n8n: { icon: Workflow, tile: TILE, blurb: "Workflow automation" },
+  rabbitmq: { icon: Inbox, tile: TILE, blurb: "Message queue" },
+  mysql: { icon: DatabaseZap, tile: TILE, blurb: "Oracle MySQL, next to MariaDB" },
+  mailpit: { icon: Mail, tile: TILE, blurb: "Catches mail sent by your apps" },
+  redis: { icon: Zap, tile: TILE, blurb: "Cache, sessions and queues" },
+  memcached: { icon: Layers3, tile: TILE, blurb: "Memory cache for sessions and queries" },
 };
 
 /** Services listed only once installed; the core stack is always listed, with an Install button. */
@@ -130,11 +128,13 @@ export default function Overview() {
   const connMode = useAppStore((s) => s.connMode);
   const setConnMode = useAppStore((s) => s.setConnMode);
   const openNewProject = useAppStore((s) => s.setNewProjectOpen);
-  const services = useQuery({ queryKey: ["services"], queryFn: api.listServices });
-  // Pages stay mounted when hidden; they only poll while on screen.
+  // Pages stay mounted when hidden; they only poll while on screen. Services poll with the
+  // ports, so a conflict that ended (the other program quit) clears on its own.
   const active = usePageActive();
+  const services = useQuery({ queryKey: ["services"], queryFn: api.listServices, refetchInterval: active ? 5000 : false });
   const sites = useQuery({ queryKey: ["sites"], queryFn: api.listSites, refetchInterval: active ? 15_000 : false });
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  const catalog = useCatalog();
   const ports = useQuery({ queryKey: ["port-status"], queryFn: api.portStatus, refetchInterval: active ? 5000 : false });
   const stack = useStack();
 
@@ -143,18 +143,41 @@ export default function Overview() {
   const [selected, setSelected] = useState<Set<ServiceKind>>(new Set());
   const [focus, setFocus] = useState(0);
   const [profilesDialog, setProfilesDialog] = useState<{ initial?: ServiceKind[]; profile?: Settings["profiles"][number] } | null>(null);
-  const [quote] = useState(randomQuote);
+  const [layout, setLayoutState] = useState<ServiceLayout>(() => (LAYOUTS.find((l) => l.id === readPref("home-services-layout"))?.id ?? "list"));
+  const setLayout = (next: ServiceLayout) => {
+    setLayoutState(next);
+    writePref("home-services-layout", next);
+  };
   const rows = useRef<(HTMLElement | null)[]>([]);
   useUsageSampler(stack.running.length > 0);
 
-  const hour = new Date(now).getHours();
-  const greeting = greetings.find((g) => hour < g.until)!;
-  const troubled = list.filter((s) => s.problem || (s.state === "running" && s.health?.status === "degraded"));
+  const tunnels = useTunnels();
+  // "Show fixes" in Needs attention opens that service's row and brings it into view.
+  const [revealed, setRevealed] = useState<{ kind: ServiceKind; at: number } | null>(null);
+  const shadows = useQuery({ queryKey: ["path-shadows"], queryFn: api.pathShadows, refetchInterval: active ? 60_000 : false });
+  const issues = useIssues(list, ports.data, tunnels.data, shadows.data, (kind) => {
+    setRevealed({ kind, at: Date.now() });
+    rows.current[list.findIndex((s) => s.kind === kind)]?.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
   const installedCount = stack.usable.length;
 
   useEffect(() => {
     if (stack.profile) setSelected(new Set(stack.profile.services));
   }, [stack.profile?.name, stack.profile?.services.join("|")]);
+
+  // Ticking services while a profile of your own is active edits that profile; with "All
+  // services" it starts a new one.
+  const updateProfile = useMutation({
+    mutationFn: async ({ name, services }: { name: string; services: ServiceKind[] }) => {
+      if (!settings.data) throw new Error("Settings are still loading");
+      return api.saveSettings({ ...settings.data, profiles: settings.data.profiles.map((p) => (p.name === name ? { ...p, services } : p)) });
+    },
+    onSuccess: (saved, { name }) => {
+      queryClient.setQueryData(["settings"], saved);
+      notify("info", `Updated the ${name} profile`);
+    },
+    onError: notifyError,
+  });
 
   const deleteProfile = useMutation({
     mutationFn: async (name: string) => {
@@ -209,8 +232,8 @@ export default function Overview() {
     s: () => stack.start(chosen.length ? chosen : current?.installed ? [current.kind] : []),
     x: () => stack.stop(chosen.length ? chosen : current?.installed ? [current.kind] : []),
     r: () => current?.state === "running" && api.restartService(current.kind).catch(notifyError),
-    o: () => current && openAction(current, sites.data, settings.data, navigate)?.run(),
-    c: () => current?.installed && copy(copyText(connection(current.kind, current.port), connMode), `${current.label} ${connMode === "env" ? ".env" : "URL"}`),
+    o: () => current && openAction(current, sites.data, settings.data, navigate, catalog.data)?.run(),
+    c: () => current?.installed && copy(copyText(connection(current), connMode), `${current.label} ${connMode === "env" ? ".env" : "URL"}`),
     e: () => setConnMode(connMode === "url" ? "env" : "url"),
     l: () => {
       if (current) useAppStore.getState().showLogs(current.kind);
@@ -220,36 +243,23 @@ export default function Overview() {
   return (
     <>
       <div className="motion-stagger space-y-6">
-        <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-        <div>
-          <h1 className="flex items-center gap-3 text-3xl font-extrabold tracking-tight">
-            {greeting.text}, {settings.data?.developerName?.trim() || "developer"}
-            <greeting.icon size={28} strokeWidth={1.75} className="text-accent-text" aria-hidden />
-          </h1>
-          {/* The service list shows counts; the header only speaks up when something needs doing. */}
-          <p className="mt-2 text-muted empty:hidden" aria-live="polite">
-            {installedCount === 0 ? (
-              "Install Apache, PHP and MariaDB from Services to get started."
-            ) : (
-              troubled.length > 0 && (
-                <span className="font-medium text-danger-text">
-                  {troubled.map((s) => s.label).join(" and ")} {troubled.length === 1 ? "needs" : "need"} attention
-                </span>
-              )
-            )}
-          </p>
-          {installedCount > 0 && troubled.length === 0 && (
-            <figure className="mt-2 max-w-2xl">
-              <blockquote className="text-muted italic">“{quote.text}”</blockquote>
-              <figcaption className="mt-0.5 text-xs text-muted/80">— {quote.author}</figcaption>
-            </figure>
-          )}
-        </div>
+        <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+        <h1 className="text-3xl font-medium tracking-tight">Home</h1>
         <div className="flex flex-wrap items-center gap-2">
           {installedCount === 0 ? (
             <Button variant="primary" onClick={() => navigate("services")}>
               Set up your stack
             </Button>
+          ) : chosen.length > 0 ? (
+            // Ticked services: the buttons act on them, not on the whole stack.
+            <>
+              <Button variant="primary" onClick={() => stack.start(chosen)} disabled={stack.busy || stack.isUp(chosen)} title="S">
+                <Play size={14} /> Start {chosen.length} selected
+              </Button>
+              <Button onClick={() => stack.stop(chosen)} disabled={stack.busy || !chosen.some((k) => stack.stoppable.some((s) => s.kind === k))} title="X">
+                <Square size={12} className="fill-current" /> Stop {chosen.length} selected
+              </Button>
+            </>
           ) : (
             <>
               {stack.up ? (
@@ -269,11 +279,16 @@ export default function Overview() {
         </div>
       </header>
 
+      <div className="space-y-4" aria-live="polite">
+        <StatusStrip services={services.data ?? []} sites={sites.data} tunnels={tunnels.data} issues={issues.length} />
+        <NeedsAttention issues={issues} />
+      </div>
+
       <VcRuntimeBanner />
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-labelledby="services-heading">
-          <div className="mb-6">
+          <div className="mb-3 empty:mb-0">
             {installedCount > 0 && (
             <ProfileTiles
               profiles={settings.data?.profiles ?? []}
@@ -288,18 +303,16 @@ export default function Overview() {
               onDelete={(name) => {
                 if (window.confirm(`Delete the “${name}” profile?`)) deleteProfile.mutate(name);
               }}
-              onStartAll={stack.startAll}
-              onStartProfile={stack.startProfile}
               isUp={stack.isUp}
-              busy={stack.busy}
             />
           )}
           </div>
           <div className="mb-3 px-1">
-            <div className="flex items-center gap-3">
-              <h2 id="services-heading" className="text-base font-bold">Services</h2>
-              <span className="text-sm text-muted">{stack.running.length} of {installedCount} running</span>
-            </div>
+            {installedCount === 0 && (
+              <h2 id="services-heading" className="mb-1 text-base font-medium">
+                Services
+              </h2>
+            )}
             <div className="flex flex-wrap items-center gap-2.5">
               <label className="flex cursor-pointer items-center gap-2 text-sm text-muted select-none">
                 <input
@@ -318,13 +331,25 @@ export default function Overview() {
               <span className="text-sm text-muted tabular-nums" aria-live="polite">
                 {chosen.length} selected
               </span>
-              <Button size="sm" variant="ghost" disabled={chosen.length === 0} onClick={() => setProfilesDialog({ initial: chosen })}>
-                <Layers size={13} /> Save as profile
-              </Button>
+              {/* Only with something ticked: "Profile" saves a new one; with a profile of your own active and the ticks changed, it updates that profile. */}
+              {chosen.length > 0 &&
+                (stack.profile ? (
+                  sameServices(chosen, stack.profile.services) ? null : (
+                    <Button size="sm" variant="ghost" onClick={() => updateProfile.mutate({ name: stack.profile!.name, services: chosen })} disabled={updateProfile.isPending} title={`Save the ticked services as the ${stack.profile.name} profile`}>
+                      <Save size={13} /> Update profile
+                    </Button>
+                  )
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => setProfilesDialog({ initial: chosen })} title="Save the ticked services as a new profile">
+                    <Save size={13} /> Profile
+                  </Button>
+                ))}
+              <LayoutSwitch value={layout} onChange={setLayout} />
+              {installedCount > 0 && <ProfilesTransfer menu />}
             </div>
           </div>
 
-          <ul className="space-y-2.5" aria-label="Services">
+          <ul className={LAYOUTS.find((l) => l.id === layout)!.grid} aria-label="Services">
             {list.map((s, i) => (
               <li key={s.kind}>
                 <ServiceRow
@@ -343,6 +368,8 @@ export default function Overview() {
                   inProfile={!!stack.profile?.services.includes(s.kind)}
                   profileActive={!!stack.profile}
                   onCopy={copy}
+                  revealAt={revealed?.kind === s.kind ? revealed.at : undefined}
+                  layout={layout}
                 />
               </li>
             ))}
@@ -367,6 +394,30 @@ export default function Overview() {
   );
 }
 
+type ServiceLayout = "list" | "tiles" | "compact";
+
+/** How Home lays out its services: rows (the default), big tiles three to a row, or compact tiles four to a row. Kept per device. */
+const LAYOUTS: { id: ServiceLayout; label: string; icon: typeof LayoutList; grid: string }[] = [
+  { id: "list", label: "List", icon: LayoutList, grid: "space-y-2.5" },
+  // Tiles stretch to their row's height (actions pinned to the bottom), so a row lines up.
+  { id: "tiles", label: "Tiles", icon: LayoutGrid, grid: "grid items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3" },
+  { id: "compact", label: "Compact tiles", icon: Grid3x3, grid: "grid items-stretch gap-2.5 grid-cols-2 md:grid-cols-3 lg:grid-cols-4" },
+];
+
+const sameServices = (a: ServiceKind[], b: ServiceKind[]) => a.length === b.length && a.every((k) => b.includes(k));
+
+/** One button that steps through the layouts; its icon is the current one. */
+function LayoutSwitch({ value, onChange }: { value: ServiceLayout; onChange: (l: ServiceLayout) => void }) {
+  const i = LAYOUTS.findIndex((l) => l.id === value);
+  const next = LAYOUTS[(i + 1) % LAYOUTS.length];
+  const Icon = LAYOUTS[i].icon;
+  return (
+    <Button size="sm" variant="ghost" onClick={() => onChange(next.id)} aria-label={`Layout: ${LAYOUTS[i].label}. Switch to ${next.label}`} title={`${LAYOUTS[i].label} · click for ${next.label.toLowerCase()}`}>
+      <Icon size={14} />
+    </Button>
+  );
+}
+
 function ProfileTiles({
   profiles,
   active,
@@ -374,10 +425,7 @@ function ProfileTiles({
   onManage,
   onEdit,
   onDelete,
-  onStartAll,
-  onStartProfile,
   isUp,
-  busy,
 }: {
   profiles: Settings["profiles"];
   active: string | null;
@@ -385,275 +433,104 @@ function ProfileTiles({
   onManage: () => void;
   onEdit: (profile: Settings["profiles"][number]) => void;
   onDelete: (name: string) => void;
-  onStartAll: () => void;
-  onStartProfile: (services: ServiceKind[]) => void;
   /** Whether a profile's services (all services for []) are already running. */
   isUp: (services: ServiceKind[]) => boolean;
-  busy: boolean;
 }) {
-  const profileList = [{ name: null, label: "All services", services: [] as ServiceKind[] }, ...profiles.map((p) => ({ ...p, label: p.name }))];
-  // Folded until there's a profile of your own: "All services" alone repeats the list below.
-  const [open, setOpen] = useState(() => {
-    const saved = readPref("home-profiles");
-    return saved === null ? profiles.length > 0 : saved === "open";
-  });
-  const toggle = () => {
-    setOpen(!open);
-    writePref("home-profiles", open ? "closed" : "open");
-  };
+  const profileList = [{ name: null as string | null, label: "All services", services: [] as ServiceKind[] }, ...profiles.map((p) => ({ ...p, label: p.name }))];
 
+  // One row of pills: picking one filters the list below and is what the header's Start
+  // starts, so the cards' own Start buttons (and their height) are gone.
   return (
-    <section aria-labelledby="profiles-heading">
-      <div className={clsx("flex items-center justify-between px-1", open && "mb-3")}>
-        <div>
-          <button type="button" onClick={toggle} aria-expanded={open} className="flex items-center gap-1.5 rounded">
-            <ChevronDown size={16} className={clsx("text-muted transition-transform", !open && "-rotate-90")} aria-hidden />
-            <h2 id="profiles-heading" className="text-base font-bold">Stack Profiles</h2>
-            {!open && active && <span className="text-sm font-normal text-muted">· {active}</span>}
-          </button>
-          {open && <p className="text-xs text-muted">Select a profile to filter your stack, or start its services directly.</p>}
-        </div>
-        {open && <ProfilesTransfer />}
-      </div>
-      {open && (
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3" role="radiogroup" aria-label="Service profiles">
+    // The section's heading: the pills are the services' presets, which needs no label of its own.
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+      <h2 id="services-heading" className="text-base font-medium">
+        Services
+      </h2>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Stack profiles">
         {profileList.map((profile) => {
           const selected = profile.name === active;
           const up = isUp(profile.services);
-          const shownServices = profile.services.slice(0, 3);
-          const extraCount = profile.services.length - shownServices.length;
-
+          const what = profile.name ? profile.services.map((k) => serviceLabels[k] ?? k).join(", ") : "Every installed service";
           return (
-            <article
+            <div
               key={profile.name ?? "all"}
-              onClick={() => onSelect(profile.name)}
               className={clsx(
-                "group relative flex min-h-[142px] cursor-pointer flex-col justify-between rounded-2xl border p-4 shadow-card transition-all",
-                selected
-                  ? "border-accent/70 bg-accent-soft/30 ring-1 ring-accent/30"
-                  : "border-line bg-surface hover:border-accent/40 hover:shadow-md",
+                "group flex h-8 items-center rounded-full border text-sm transition-colors",
+                selected ? "border-accent/60 bg-accent-soft/50 text-accent-text" : "border-line bg-surface text-fg hover:border-accent/40",
               )}
             >
-              {/* Card Header: Icon + Title + Status/Menu */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className={clsx(
-                      "flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors",
-                      selected ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted group-hover:text-fg",
-                    )}
-                  >
-                    <Layers size={16} />
-                  </span>
-                  <div className="min-w-0">
-                    <span className="block truncate text-sm font-bold text-fg">
-                      {profile.name ?? profile.label}
-                    </span>
-                    <span className="block text-[11px] text-muted">
-                      {profile.name ? `${profile.services.length} ${profile.services.length === 1 ? "service" : "services"}` : "Full stack"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                  {up && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-ok/10 px-2 py-0.5 text-[11px] font-semibold text-ok">
-                      <span className="size-1.5 rounded-full bg-ok" />
-                      Running
-                    </span>
-                  )}
-                  {profile.name && (
-                    <Menu
-                      label={`${profile.name} profile actions`}
-                      plain
-                      items={[
-                        { label: "Edit profile", icon: <Pencil size={14} />, onSelect: () => onEdit(profile) },
-                        { label: "Delete profile", icon: <Trash2 size={14} />, onSelect: () => onDelete(profile.name) },
-                      ]}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* Service Badges */}
-              <div className="my-2.5">
-                {profile.services.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {shownServices.map((kind) => (
-                      <span
-                        key={kind}
-                        className="rounded-md border border-line/60 bg-surface-2/80 px-1.5 py-0.5 text-[11px] font-medium text-fg"
-                      >
-                        {serviceLabels[kind]}
-                      </span>
-                    ))}
-                    {extraCount > 0 && (
-                      <span className="rounded-md border border-line/60 bg-surface-2/80 px-1.5 py-0.5 text-[11px] font-medium text-muted">
-                        +{extraCount} more
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <span className="text-xs text-muted">Runs all installed services together</span>
-                )}
-              </div>
-
-              {/* Card Footer: Selection Indicator & Action */}
-              <div className="flex items-center justify-between border-t border-line/50 pt-2.5">
-                <span className="text-xs">
-                  {selected ? (
-                    <span className="inline-flex items-center gap-1 font-semibold text-accent-text">
-                      {/* "Active" read as "running" while its services were stopped. */}
-                      <Check size={12} strokeWidth={2.5} /> Selected
-                    </span>
-                  ) : (
-                    <span className="text-muted group-hover:text-fg">Click to select</span>
-                  )}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => onSelect(profile.name)}
+                title={`${what}${up ? " · running" : ""}`}
+                className={clsx("flex h-full items-center gap-1.5 rounded-full pl-3", profile.name ? "pr-1" : "pr-3")}
+              >
+                {selected ? <Check size={13} strokeWidth={2.5} aria-hidden /> : <Layers size={13} className="text-muted" aria-hidden />}
+                <span className="max-w-40 truncate font-medium">{profile.label}</span>
+                {profile.name && <span className="text-xs text-muted tabular-nums">{profile.services.length}</span>}
+                {up && <span className="size-1.5 rounded-full bg-ok" aria-label="Running" />}
+              </button>
+              {profile.name && (
+                <span className="pr-1">
+                  <Menu
+                    label={`${profile.name} profile actions`}
+                    plain
+                    items={[
+                      { label: "Edit profile", icon: <Pencil size={14} />, onSelect: () => onEdit(profile as Settings["profiles"][number]) },
+                      { label: "Delete profile", icon: <Trash2 size={14} />, onSelect: () => onDelete(profile.name!) },
+                    ]}
+                  />
                 </span>
-
-                <Button
-                  size="sm"
-                  variant={selected && !up ? "primary" : "secondary"}
-                  disabled={busy || up}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (profile.name) onStartProfile(profile.services);
-                    else onStartAll();
-                  }}
-                  className="h-7 px-2.5 text-xs"
-                >
-                  {up ? (
-                    <>
-                      <Check size={12} /> Running
-                    </>
-                  ) : (
-                    <>
-                      <Play size={11} /> Start
-                    </>
-                  )}
-                </Button>
-              </div>
-            </article>
+              )}
+            </div>
           );
         })}
-
         <button
           type="button"
           onClick={onManage}
-          className="flex min-h-[142px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line bg-surface/40 p-4 text-sm font-semibold text-muted transition-all hover:border-accent/60 hover:bg-accent-soft/30 hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="flex h-8 items-center gap-1 rounded-full border border-dashed border-line px-3 text-sm text-muted transition-colors hover:border-accent/60 hover:text-accent-text"
         >
-          <span className="flex size-9 items-center justify-center rounded-full border border-dashed border-current">
-            <Plus size={16} />
-          </span>
-          Add custom profile
+          <Plus size={13} /> New profile
         </button>
       </div>
-      )}
-    </section>
+    </div>
   );
 }
 
 /** What "Open" does for a service: its site, inbox or database tool. */
-/**
- * The installed web tools that open a database server, each with the URL that lands on
- * that server: phpMyAdmin numbers its servers (default database first, as configs.rs
- * writes them), Adminer takes the address, phpPgAdmin and pgAdmin have LampRabit's
- * PostgreSQL in their own lists.
- */
-function dbTools(service: ServiceInfo, sites: SitesInfo | undefined, settings: Settings | undefined): { tool: Runtime; url: string }[] {
-  const mailUi = settings?.ports.mailUi;
-  const at = (tool: Runtime, url: string | undefined, query = "") => (url ? [{ tool, url: `${url}${query}` }] : []);
-  if (service.kind === "mariadb" || service.kind === "mysql") {
-    const order = (["mariadb", "mysql"] as const)
-      .filter((d) => settings?.versions[d])
-      .sort((a, b) => Number(b === settings?.defaultDatabase) - Number(a === settings?.defaultDatabase));
-    return [
-      ...at("phpmyadmin", toolUrl("phpmyadmin", sites, mailUi), `?server=${Math.max(1, order.indexOf(service.kind) + 1)}`),
-      ...at("adminer", toolUrl("adminer", sites, mailUi), `?server=127.0.0.1:${service.port}&username=root`),
-    ];
-  }
-  if (service.kind === "postgres") {
-    return [
-      ...at("adminer", toolUrl("adminer", sites, mailUi), `?pgsql=127.0.0.1:${service.port}&username=root&db=postgres`),
-      ...at("phppgadmin", toolUrl("phppgadmin", sites, mailUi)),
-      ...at("pgadmin", toolUrl("pgadmin", sites, mailUi, settings?.ports.pgadmin)),
-    ];
-  }
-  return [];
-}
-
-/** The tool a database's Open button uses: the one picked last on this device, else the first installed. */
-const preferredTool = (kind: ServiceKind, tools: { tool: Runtime; url: string }[]) =>
-  tools.find((t) => t.tool === readPref(`dbTool.${kind}`)) ?? tools[0];
-
 function openAction(
   service: ServiceInfo,
   sites: SitesInfo | undefined,
   settings: Settings | undefined,
-  navigate: (p: "services") => void,
+  _navigate: (p: "services") => void,
+  catalog?: { runtimes: RuntimeInfo[] },
 ): { label: string; icon: typeof ExternalLink; run: () => void; always?: boolean } | null {
-  const mailUi = settings?.ports.mailUi;
   if (isServer(service.kind)) {
-    return { label: "Open in browser", icon: ExternalLink, run: () => openUrl(connection(service.kind, service.port).url + "/").catch(notifyError) };
+    return { label: "Open in browser", icon: ExternalLink, run: () => openUrl(connection(service).url + "/").catch(notifyError) };
   }
   if (service.kind === "mariadb" || service.kind === "mysql" || service.kind === "postgres") {
-    // The tool picked last for this database (the ⋯ menu lists the others).
-    const tool = preferredTool(service.kind, dbTools(service, sites, settings));
-    if (!tool) {
-      const suggest = service.kind === "postgres" ? "adminer" : "phpmyadmin";
-      return { label: `Install ${runtimeLabels[suggest]}`, icon: Table2, run: () => navigate("services"), always: true };
-    }
+    // The database's default app, chosen on the Services page (the ⋯ menu lists the others).
+    const tool = preferredTool(service.kind, dbTools(service.kind, sites, settings), settings);
+    if (!tool) return { label: `Install ${runtimeLabels.karotx ?? "KarotX"}`, icon: Table2, run: () => useAppStore.getState().openService("karotx"), always: true };
     return { label: `Open ${runtimeLabels[tool.tool]}`, icon: Table2, run: () => openUrl(tool.url).catch(notifyError) };
+  }
+  const client = preferredTool(service.kind, dbTools(service.kind, sites, settings), settings);
+  if ((service.kind === "mongodb" || service.kind === "redis") && client) {
+    return { label: `Open ${runtimeLabels[client.tool]}`, icon: Table2, run: () => openUrl(client.url).catch(notifyError) };
   }
   if (service.kind === "mongodb") {
     return settings?.versions.compass
       ? { label: "Open Compass", icon: Table2, run: () => api.openCompass().catch(notifyError) }
-      : { label: "Install Compass", icon: Table2, run: () => navigate("services"), always: true };
+      : { label: `Install ${runtimeLabels.karotx ?? "KarotX"}`, icon: Table2, run: () => useAppStore.getState().openService("karotx"), always: true };
   }
-  if (service.kind === "meilisearch") {
-    return { label: "Open search preview", icon: ExternalLink, run: () => openUrl(`http://localhost:${service.port}/`).catch(notifyError) };
-  }
-  if (service.kind === "minio") {
-    return { label: "Open console", icon: ExternalLink, run: () => openUrl(`http://localhost:${settings?.ports.minioConsole ?? 9111}/`).catch(notifyError) };
-  }
-  if (service.kind === "rabbitmq") {
-    return { label: "Open management console", icon: ExternalLink, run: () => openUrl(`http://localhost:${settings?.ports.rabbitmqManagement ?? 15672}/`).catch(notifyError) };
-  }
-  if (service.kind === "n8n") {
-    const url = toolUrl("n8n", sites, mailUi, service.port);
-    return url ? { label: "Open n8n", icon: ExternalLink, run: () => openUrl(url).catch(notifyError) } : null;
-  }
-  if (service.kind === "rustfs") {
-    return { label: "Open console", icon: ExternalLink, run: () => openUrl(`http://localhost:${settings?.ports.rustfsConsole ?? 9101}/`).catch(notifyError) };
-  }
-  if (service.kind === "clickhouse") {
-    return { label: "Open console", icon: Table2, run: () => openUrl(`http://localhost:${service.port}/play`).catch(notifyError) };
-  }
-  if (service.kind === "neo4j") {
-    const url = toolUrl("neo4j", sites, mailUi, service.port);
-    return url ? { label: "Open Neo4j Browser", icon: ExternalLink, run: () => openUrl(url).catch(notifyError) } : null;
-  }
-  if (service.kind === "pgadmin") {
-    const url = toolUrl("pgadmin", sites, mailUi, settings?.ports.pgadmin);
-    return url ? { label: "Open pgAdmin", icon: ExternalLink, run: () => openUrl(url).catch(notifyError) } : null;
-  }
-  if (service.kind === "redis") {
-    const url = toolUrl("phpredisadmin", sites, mailUi);
-    return url
-      ? { label: "Open phpRedisAdmin", icon: Table2, run: () => openUrl(url).catch(notifyError) }
-      : { label: "Install phpRedisAdmin", icon: Table2, run: () => navigate("services"), always: true };
-  }
-  if (service.kind === "mailpit") {
-    return { label: "Open inbox", icon: ExternalLink, run: () => openUrl(toolUrl("mailpit", sites, mailUi) ?? "http://localhost:8025/").catch(notifyError) };
+  // Its own page, from its manifest (a web interface, a console).
+  const link = serviceLink(infoFor(catalog, service.kind), sites, settings);
+  if (link) {
+    return { label: link.label, icon: ExternalLink, run: () => openUrl(link.url).catch(notifyError) };
   }
   return null;
-}
-
-/** A port another program holds, found before the service is started. */
-function conflictFor(service: ServiceInfo, ports?: PortStatus[]) {
-  if (service.state === "running" || service.state === "starting") return null;
-  const taken = ports?.find((p) => p.port === service.port && !p.free && !p.usedByService);
-  return taken ?? null;
 }
 
 function ServiceRow({
@@ -670,7 +547,12 @@ function ServiceRow({
   inProfile,
   profileActive,
   onCopy,
+  revealAt,
+  layout = "list",
 }: {
+  /** Set when Needs attention asks to show this row's fixes. */
+  revealAt?: number;
+  layout?: ServiceLayout;
   ref: (el: HTMLElement | null) => void;
   service: ServiceInfo;
   now: number;
@@ -685,12 +567,16 @@ function ServiceRow({
   profileActive?: boolean;
   onCopy: (text: string, what: string) => void;
 }) {
+  const catalog = useCatalog();
   const notify = useAppStore((s) => s.notify);
   const navigate = useAppStore((s) => s.navigate);
   const showLogs = useAppStore((s) => s.showLogs);
   const connMode = useAppStore((s) => s.connMode);
   const usage = useUsage((s) => s.series[service.kind]);
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (revealAt) setExpanded(true);
+  }, [revealAt]);
   // PHP's workers belong to no one service; the web servers show them, since that's
   // where a slow page's time goes.
   const php = useUsage((s) => (isServer(service.kind) ? s.latest.php : undefined));
@@ -698,7 +584,9 @@ function ServiceRow({
   const start = useMutation({ mutationFn: () => api.startService(service.kind), onError: () => { } });
   const stop = useMutation({ mutationFn: () => api.stopService(service.kind), onError: notifyError });
   const restart = useMutation({ mutationFn: () => api.restartService(service.kind), onError: notifyError });
-  const meta = serviceMeta[service.kind];
+  // A service added from a file (or bundled, like KarotX) has no entry: the plain tile and
+  // its manifest's blurb.
+  const meta = serviceMeta[service.kind] ?? { icon: Package, tile: tileFor(service.kind).className, blurb: infoFor(catalog.data, service.kind)?.blurb ?? "" };
   const running = service.state === "running";
   // Spawned and waiting to answer (Elasticsearch, n8n… take up to a minute): it can be
   // stopped already.
@@ -707,11 +595,8 @@ function ServiceRow({
   const degraded = running && service.health?.status === "degraded";
   const conflict = conflictFor(service, ports);
   const hasIssues = !!(conflict || degraded || (service.problem && !running));
-  // Re-renders the row when a different tool is picked from the menu (the choice itself
-  // lives in the device's preferences).
-  const [, setToolPick] = useState<string | null>(null);
-  const action = openAction(service, sites, settings, navigate);
-  const conn = connection(service.kind, service.port);
+  const action = openAction(service, sites, settings, navigate, catalog.data);
+  const conn = connection(service);
   const connValue = copyText(conn, connMode);
 
   const status = !service.installed
@@ -720,27 +605,28 @@ function ServiceRow({
       ? { tone: "danger" as const, text: "Not responding" }
       : running
         ? { tone: "ok" as const, text: service.health?.status === "healthy" ? "Healthy" : "Running" }
-        : service.problem
-          ? { tone: "danger" as const, text: "Failed" }
-          : service.state === "starting" || service.state === "stopping"
-            ? { tone: "warn" as const, text: service.state === "starting" ? "Starting" : "Stopping" }
-            : { tone: "muted" as const, text: "Stopped" };
+        : service.problem?.port != null
+          ? { tone: "danger" as const, text: `Port ${service.problem.port} in use` }
+          : service.problem
+            ? { tone: "danger" as const, text: "Failed" }
+            : conflict
+              ? { tone: "warn" as const, text: `Port ${conflict.port} in use` }
+              : service.state === "starting" || service.state === "stopping"
+                ? { tone: "warn" as const, text: service.state === "starting" ? "Starting" : "Stopping" }
+                : { tone: "muted" as const, text: "Stopped" };
 
   const lastCpu = usage?.cpu?.length ? usage.cpu[usage.cpu.length - 1] : undefined;
   const lastMem = usage?.memory?.length ? usage.memory[usage.memory.length - 1] : undefined;
 
-  // Every installed web tool for this database; the one picked becomes its Open button's.
-  const tools = dbTools(service, sites, settings);
+  // Every installed web tool for this database. Opening one here doesn't change the default,
+  // which is chosen on the database's page in Services.
+  const tools = dbTools(service.kind, sites, settings);
   const toolMenu =
     tools.length > 1
       ? tools.map((t) => ({
-          label: `Open in ${runtimeLabels[t.tool]}${preferredTool(service.kind, tools)?.tool === t.tool ? " (default)" : ""}`,
+          label: `Open in ${runtimeLabels[t.tool]}${preferredTool(service.kind, tools, settings)?.tool === t.tool ? " (default)" : ""}`,
           icon: <Table2 size={15} />,
-          onSelect: () => {
-            writePref(`dbTool.${service.kind}`, t.tool);
-            setToolPick(t.tool);
-            openUrl(t.url).catch(notifyError);
-          },
+          onSelect: () => openUrl(t.url).catch(notifyError),
         }))
       : [];
   const dbMenu = [
@@ -750,6 +636,120 @@ function ServiceRow({
       : []),
   ];
 
+  const tile = layout !== "list";
+  const compact = layout === "compact";
+  // Controls keep their own clicks, and selecting text isn't a click.
+  const onRowClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("button, a, input, select, label, [role=menu], [role=menuitem]")) return;
+    if (window.getSelection()?.toString()) return;
+    if (service.installed) setExpanded(!expanded);
+  };
+  const checkbox = (
+    <input
+      type="checkbox"
+      className="size-4 shrink-0 accent-(--accent) disabled:opacity-30 cursor-pointer"
+      checked={selected}
+      onChange={onToggle}
+      disabled={!service.installed}
+      aria-label={`Select ${service.label}`}
+      tabIndex={-1}
+    />
+  );
+  // Running: the service's icon and name turn the accent colour in every layout.
+  const iconBox = running ? "bg-accent-soft text-accent-text" : meta.tile;
+  const nameTone = running ? "text-accent-text" : "text-fg";
+  const startStop = !service.installed ? (
+    <Button size="sm" variant="primary" onClick={() => useAppStore.getState().openService(service.kind)}>
+      Install
+    </Button>
+  ) : service.external ? (
+    <span className="px-2 text-xs text-muted" title="Started by the Ollama app; quit it there to stop it.">
+      Ollama app
+    </span>
+  ) : running || loading || service.state === "stopping" ? (
+    <>
+      <Button size="sm" variant={tile ? "ghost" : "secondary"} onClick={() => stop.mutate()} disabled={busy && !loading} aria-label={`Stop ${service.label}`} title="Stop">
+        <Square size={11} className="fill-current" /> Stop
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => restart.mutate()} disabled={busy} aria-label={`Restart ${service.label}`} title="Restart (R)">
+        <RotateCw size={14} className={clsx(restart.isPending && "animate-spin")} />
+      </Button>
+    </>
+  ) : (
+    <Button size="sm" variant={tile ? "ghost" : "soft"} className={clsx(tile && "text-accent-text")} onClick={() => start.mutate()} disabled={busy} aria-label={`Start ${service.label}`} title="Start">
+      <Play size={12} /> Start
+    </Button>
+  );
+  const openButton = action && service.installed && (
+    <Button size="sm" variant="ghost" onClick={action.run} disabled={!running && !action.always} aria-label={action.label} title={`${action.label} (O)`}>
+      <action.icon size={14} />
+    </Button>
+  );
+  const copyButton = service.installed && (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() => onCopy(connValue, `${service.label} ${connMode === "env" ? ".env" : "URL"}`)}
+      title={connMode === "env" ? envText(conn.env) : `Copy ${conn.url} (C)`}
+      aria-label={`Copy ${service.label} connection`}
+    >
+      <Copy size={13} className="text-muted" />
+    </Button>
+  );
+  const menu = (
+    <Menu
+      plain={tile}
+      items={[
+        ...dbMenu,
+        {
+          label: service.kind === "mailpit" ? "Open data folder" : "Open config file",
+          icon: <FileCog size={15} />,
+          onSelect: () => openPath(service.configPath).catch(() => notify("error", "Created on first start")),
+        },
+        {
+          label: "Open error log",
+          icon: <FileText size={15} />,
+          onSelect: () => openPath(service.logPath).catch(() => notify("error", "No log file yet")),
+        },
+        { label: "View logs", icon: <ScrollText size={15} />, onSelect: () => showLogs(service.kind) },
+      ]}
+    />
+  );
+  // Only rows fold out; tiles show their details only when something is wrong.
+  const chevron = service.installed && !tile && (
+    <button
+      type="button"
+      onClick={() => setExpanded(!expanded)}
+      aria-expanded={expanded}
+      aria-label={expanded ? `Collapse ${service.label} details` : `Expand ${service.label} details`}
+      className={clsx("cursor-pointer rounded-lg p-1.5 text-muted transition-transform duration-200 hover:bg-surface-2 hover:text-fg", (expanded || hasIssues) && "rotate-180 text-accent-text")}
+    >
+      <ChevronDown size={15} />
+    </button>
+  );
+  const selectName = (className: string) => (
+    <button
+      type="button"
+      onClick={onToggle}
+      disabled={!service.installed}
+      tabIndex={-1}
+      title={service.installed ? (selected ? `Unselect ${service.label}` : `Select ${service.label}`) : undefined}
+      className={clsx("cursor-pointer rounded text-left text-[14px] font-medium hover:text-accent-text disabled:cursor-default", nameTone, className)}
+    >
+      {service.label}
+    </button>
+  );
+  // Compact tiles: a running service's name opens it (its site, inbox or tool), underlined.
+  const compactName =
+    running && action ? (
+      <button type="button" onClick={action.run} title={`${action.label} (O)`} className={clsx("flex max-w-full min-w-0 items-center gap-1 rounded text-left text-[14px] font-medium underline decoration-1 underline-offset-2 hover:decoration-2", nameTone)}>
+        <span className="truncate">{service.label}</span>
+        <ExternalLink size={12} className="shrink-0" aria-hidden />
+      </button>
+    ) : (
+      selectName("block max-w-full truncate")
+    );
+
   return (
     <article
       ref={ref}
@@ -758,149 +758,126 @@ function ServiceRow({
       onMouseDown={onFocus}
       aria-label={`${service.label}, ${status.text}${service.installed ? `, port ${service.port}` : ""}`}
       className={clsx(
-        "rounded-2xl border bg-surface transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
-        selected ? "border-accent/50 bg-accent-soft/40 shadow-sm" : running ? "border-accent/25 shadow-card" : "border-line shadow-card",
+        "rounded-xl border bg-surface transition-[border-color,background-color,box-shadow,opacity] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+        // Selected stands out most (solid border and a ring); running is a quiet green tint;
+        // the rest is plain. Colour stays for status.
+        selected ? "border-accent bg-accent-soft/60 shadow-card ring-2 ring-accent/25" : running ? "border-ok/50 bg-ok/8 shadow-card" : "border-line shadow-card",
         !service.installed && "border-dashed",
-        profileActive && !inProfile && "opacity-75",
+        tile && "h-full",
+        // Outside the active profile: faded, back to full while pointed at or focused.
+        profileActive && !inProfile && "opacity-50 focus-within:opacity-100 hover:opacity-100",
       )}
     >
-      {/* Compact Main Row: the name selects the service, the rest of the row opens its details. */}
+      {tile ? (
+        // A click anywhere on a tile (but its controls) ticks it.
+        <div
+          className={clsx("flex h-full flex-col", compact ? "gap-2 p-3" : "gap-3 p-4", service.installed && "cursor-pointer")}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest("button, a, input, select, label, [role=menu], [role=menuitem]")) return;
+            if (window.getSelection()?.toString()) return;
+            if (service.installed) onToggle();
+          }}
+        >
+          <div className="flex items-start gap-2.5">
+            <div className={clsx("flex shrink-0 items-center justify-center rounded-lg transition-colors", compact ? "size-8" : "size-10", iconBox)} aria-hidden>
+              <meta.icon size={compact ? 16 : 20} strokeWidth={1.75} />
+            </div>
+            <div className="min-w-0 flex-1">
+              {compact ? compactName : selectName("block max-w-full truncate")}
+              {compact ? (
+                <>
+                  {/* One line, whatever the port's length: a wrapped port made its tile taller. */}
+                  <div className="mt-1 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap">
+                    <Pill tone={status.tone}>{status.text}</Pill>
+                    {service.installed && service.port > 0 && <span className="truncate font-mono text-xs text-muted tabular-nums">:{service.port}</span>}
+                  </div>
+                  {/* One quiet line of detail: live usage while running, otherwise the version or what it is. */}
+                  <p className="mt-1 truncate text-[11px] text-muted" title={running ? undefined : meta.blurb}>
+                    {running && lastCpu !== undefined && lastMem !== undefined ? (
+                      <span className="font-mono tabular-nums">
+                        CPU <span className="text-fg">{formatCpu(lastCpu)}</span> · <span className="text-fg">{formatBytes(lastMem)}</span>
+                      </span>
+                    ) : service.version ? (
+                      <span className="font-mono">v{service.version.replace(/^v/i, "")}</span>
+                    ) : (
+                      meta.blurb
+                    )}
+                  </p>
+                </>
+              ) : (
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Pill tone={status.tone}>{status.text}</Pill>
+                  {service.installed && service.port > 0 && <span className="font-mono text-xs text-muted tabular-nums">:{service.port}</span>}
+                </div>
+              )}
+            </div>
+            {!compact && <span className="-mt-1.5 -mr-1">{openButton}</span>}
+            {checkbox}
+          </div>
+          {!compact && (
+            <p className="min-h-8 text-xs text-muted">
+              {running && lastCpu !== undefined && lastMem !== undefined ? (
+                <span className="font-mono tabular-nums">
+                  CPU <span className="text-fg">{formatCpu(lastCpu)}</span> · RAM <span className="text-fg">{formatBytes(lastMem)}</span>
+                  {service.version && <> · {service.version}</>}
+                </span>
+              ) : (
+                <span className="line-clamp-2">
+                  {meta.blurb}
+                  {service.version && <span className="font-mono"> · {service.version}</span>}
+                </span>
+              )}
+            </p>
+          )}
+          {/* Start/stop and restart on the left; copy and the menu on the right. */}
+          <div className={clsx("-mx-1.5 mt-auto flex items-center gap-0.5 border-t border-line/60", compact ? "pt-2" : "pt-2.5")}>
+            {startStop}
+            <span className="ml-auto flex items-center gap-0.5">
+              {compact && running && openButton}
+              {copyButton}
+              {menu}
+            </span>
+          </div>
+        </div>
+      ) : (
+      // The row: the name selects the service, the rest of the row opens its details.
       <div
         className={clsx("flex items-center gap-3 px-4 py-3", service.installed && "cursor-pointer")}
-        onClick={(e) => {
-          // Controls keep their own clicks, and selecting text isn't a click.
-          if ((e.target as HTMLElement).closest("button, a, input, select, label, [role=menu], [role=menuitem]")) return;
-          if (window.getSelection()?.toString()) return;
-          if (service.installed) setExpanded(!expanded);
-        }}
+        onClick={onRowClick}
       >
-        <input
-          type="checkbox"
-          className="size-4 shrink-0 accent-(--accent) disabled:opacity-30 cursor-pointer"
-          checked={selected}
-          onChange={onToggle}
-          disabled={!service.installed}
-          aria-label={`Select ${service.label}`}
-          tabIndex={-1}
-        />
-        <div className={clsx("flex size-9 shrink-0 items-center justify-center rounded-xl", meta.tile)} aria-hidden>
+        {checkbox}
+        <div className={clsx("flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors", iconBox)} aria-hidden>
           <meta.icon size={18} strokeWidth={1.75} />
         </div>
-        <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggle}
-            disabled={!service.installed}
-            tabIndex={-1}
-            title={service.installed ? (selected ? `Unselect ${service.label}` : `Select ${service.label}`) : undefined}
-            className="cursor-pointer rounded text-[14px] font-bold text-fg hover:text-accent-text disabled:cursor-default disabled:hover:text-fg"
-          >
-            {service.label}
-          </button>
+        <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {selectName("")}
           <Pill tone={status.tone}>{status.text}</Pill>
           {service.installed && service.port > 0 && (
-            <span className="font-mono text-xs px-1.5 py-0.5 rounded-md bg-surface-2 border border-line text-muted">
-              :{service.port}
-            </span>
+            <span className="font-mono text-xs text-muted tabular-nums">:{service.port}</span>
           )}
-          {service.version && <span className="font-mono text-xs text-muted/80 hidden sm:inline">v{service.version}</span>}
+          {service.version && <span className="font-mono text-xs text-muted hidden sm:inline">{service.version}</span>}
           {running && lastCpu !== undefined && lastMem !== undefined ? (
-            <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-[11px] text-muted bg-surface-2/60 px-2 py-0.5 rounded border border-line/50">
-              <span>CPU <strong className="text-fg font-medium">{formatCpu(lastCpu)}</strong></span>
-              <span>·</span>
-              <span>RAM <strong className="text-fg font-medium">{formatBytes(lastMem)}</strong></span>
+            <span className="hidden md:inline-flex items-center gap-3 font-mono text-xs text-muted tabular-nums">
+              <span>CPU <span className="text-fg">{formatCpu(lastCpu)}</span></span>
+              <span>RAM <span className="text-fg">{formatBytes(lastMem)}</span></span>
             </span>
           ) : (
             <span className="hidden lg:inline text-xs text-muted truncate max-w-xs">{meta.blurb}</span>
           )}
         </div>
 
-        {/* Action Controls */}
         <div className="flex shrink-0 items-center gap-1.5">
-          {!service.installed ? (
-            <Button size="sm" variant="primary" onClick={() => navigate("services")}>
-              Install
-            </Button>
-          ) : service.external ? (
-            <span className="px-2 text-xs text-muted" title="Started by the Ollama app; quit it there to stop it.">
-              Ollama app
-            </span>
-          ) : running || loading || service.state === "stopping" ? (
-            <>
-              <Button size="sm" onClick={() => stop.mutate()} disabled={busy && !loading} aria-label={`Stop ${service.label}`}>
-                <Square size={11} className="fill-current" /> Stop
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => restart.mutate()} disabled={busy} aria-label={`Restart ${service.label}`} title="Restart (R)">
-                <RotateCw size={14} className={clsx(restart.isPending && "animate-spin")} />
-              </Button>
-            </>
-          ) : (
-            <Button size="sm" variant="soft" onClick={() => start.mutate()} disabled={busy} aria-label={`Start ${service.label}`}>
-              <Play size={12} /> Start
-            </Button>
-          )}
-
-          {action && service.installed && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={action.run}
-              disabled={!running && !action.always}
-              aria-label={action.label}
-              title={`${action.label} (O)`}
-            >
-              <action.icon size={14} />
-            </Button>
-          )}
-
-          {service.installed && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onCopy(connValue, `${service.label} ${connMode === "env" ? ".env" : "URL"}`)}
-              title={connMode === "env" ? envText(conn.env) : `Copy ${conn.url} (C)`}
-              aria-label={`Copy ${service.label} connection`}
-            >
-              <Copy size={13} className="text-muted" />
-            </Button>
-          )}
-
-          <Menu
-            items={[
-              ...dbMenu,
-              {
-                label: service.kind === "mailpit" ? "Open data folder" : "Open config file",
-                icon: <FileCog size={15} />,
-                onSelect: () => openPath(service.configPath).catch(() => notify("error", "Created on first start")),
-              },
-              {
-                label: "Open error log",
-                icon: <FileText size={15} />,
-                onSelect: () => openPath(service.logPath).catch(() => notify("error", "No log file yet")),
-              },
-              { label: "View logs", icon: <ScrollText size={15} />, onSelect: () => showLogs(service.kind) },
-            ]}
-          />
-
-          {service.installed && (
-            <button
-              type="button"
-              onClick={() => setExpanded(!expanded)}
-              aria-expanded={expanded}
-              aria-label={expanded ? `Collapse ${service.label} details` : `Expand ${service.label} details`}
-              className={clsx(
-                "p-1.5 rounded-lg text-muted hover:text-fg hover:bg-surface-2 transition-transform duration-200 cursor-pointer",
-                (expanded || hasIssues) && "rotate-180 text-accent-text"
-              )}
-            >
-              <ChevronDown size={15} />
-            </button>
-          )}
+          {startStop}
+          {openButton}
+          {copyButton}
+          {menu}
+          {chevron}
         </div>
       </div>
+      )}
 
       {/* Expandable Details Drawer */}
-      {service.installed && (expanded || hasIssues) && (
+      {service.installed && ((expanded && !tile) || hasIssues) && (
         <div className="border-t border-line/60 bg-surface-2/30 px-4 py-3 rounded-b-2xl space-y-3">
           <p className="text-xs text-muted">{meta.blurb}</p>
 
@@ -933,20 +910,27 @@ function ServiceRow({
           </div>
 
           {conflict && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-warn/30 bg-warn/10 p-3 text-sm" role="status">
+            <div className="flex items-start gap-2.5 rounded-xl border border-line bg-surface-2/40 p-3 text-sm" role="status">
               <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden />
-              <div>
+              <div className="min-w-0 flex-1">
                 <span className="font-medium">Port {conflict.port} is in use</span>
                 <span className="text-muted">
                   {" "}
-                  by {conflict.owner ? `${conflict.owner.name} (PID ${conflict.owner.pid})` : "another program"}, so {service.label} can't start on it.
+                  by {holder(conflict)}, so {service.label} can't start on it.
                   Stop that program, or pick another port in Settings → Ports.
                 </span>
+                {conflict.owner?.note && <p className="mt-1 text-xs text-muted">{conflict.owner.note}</p>}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <FreePort owner={conflict.owner} />
+                  <Button size="sm" variant="ghost" onClick={() => navigate("settings")}>
+                    Change port
+                  </Button>
+                </div>
               </div>
             </div>
           )}
           {degraded && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-warn/30 bg-warn/10 p-3 text-sm" role="status">
+            <div className="flex items-start gap-2.5 rounded-xl border border-line bg-surface-2/40 p-3 text-sm" role="status">
               <Pulse size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden />
               <div>
                 <span className="font-medium">The process is running but not answering.</span>{" "}
@@ -966,8 +950,8 @@ function ServiceRow({
 function Stat({ label, value, live }: { label: string; value: string | number; live?: boolean }) {
   return (
     <div className="flex min-w-12 flex-col gap-0.5">
-      <span className="text-[10px] font-bold tracking-wider text-muted uppercase">{label}</span>
-      <span className={clsx("font-mono text-[13px] tabular-nums", live ? "font-semibold text-accent-text" : "text-fg")}>{value}</span>
+      <span className="text-xs font-medium text-muted">{label}</span>
+      <span className={clsx("font-mono text-[13px] tabular-nums", live ? "font-medium text-accent-text" : "text-fg")}>{value}</span>
     </div>
   );
 }
@@ -1013,7 +997,7 @@ function FoldCard({ id, defaultOpen, title, extra, children }: { id: string; def
   return (
     <Card className="p-4">
       <div className={clsx("flex items-center justify-between gap-2 px-1", open && "mb-2")}>
-        <button type="button" onClick={toggle} aria-expanded={open} className="flex items-center gap-1.5 rounded text-sm font-bold text-fg">
+        <button type="button" onClick={toggle} aria-expanded={open} className="flex items-center gap-1.5 rounded text-sm font-medium text-fg">
           <ChevronDown size={14} className={clsx("text-muted transition-transform", !open && "-rotate-90")} aria-hidden />
           <h2>{title}</h2>
         </button>
@@ -1026,8 +1010,7 @@ function FoldCard({ id, defaultOpen, title, extra, children }: { id: string; def
 
 /** One-click tools, each saying what it needs before it can open. */
 function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; services: ServiceInfo[]; settings?: Settings }) {
-  const navigate = useAppStore((s) => s.navigate);
-  const mailUi = settings?.ports.mailUi;
+  const mailUi = settings?.ports.services["mailpit.ui"];
   const up = (kind: ServiceKind) => services.some((s) => s.kind === kind && s.state === "running");
   const web = primaryServer(settings);
   const db = up("mariadb") || up("mysql");
@@ -1038,10 +1021,23 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
     if (url) openUrl(url).catch(notifyError);
   };
   const tools = [
-    { tool: "mailpit" as const, label: "Mailpit inbox", ready: up("mailpit"), need: "Start Mailpit", readyText: "Open inbox", installed: installed("mailpit"), open: () => openUrl(toolUrl("mailpit", sites, mailUi) ?? "http://localhost:8025/").catch(notifyError) },
-    { tool: "phpmyadmin" as const, label: "phpMyAdmin", ready: up(web) && db, need: `Start ${serviceLabels[web]} and a database`, readyText: "Browse databases", installed: !!toolUrl("phpmyadmin", sites, mailUi), open: webTool("phpmyadmin") },
-    { tool: "adminer" as const, label: "Adminer", ready: up(web) && db, need: `Start ${serviceLabels[web]} and a database`, readyText: "Lightweight database admin", installed: !!toolUrl("adminer", sites, mailUi), open: webTool("adminer") },
-    { tool: "phpredisadmin" as const, label: "phpRedisAdmin", ready: up(web) && up("redis"), need: `Start ${serviceLabels[web]} and Redis`, readyText: "Browse Redis keys", installed: !!toolUrl("phpredisadmin", sites, mailUi), open: webTool("phpredisadmin") },
+    // LampRabit's own database client first; opening it starts it (and the web server).
+    {
+      tool: "karotx" as const,
+      label: "KarotX",
+      ready: up(web) && up("karotx"),
+      need: "Starts KarotX, then opens",
+      readyText: "Every local database",
+      installed: installed("karotx"),
+      open: () => {
+        const url = toolUrl("karotx", sites, mailUi, settings?.ports.services["karotx.http"]);
+        if (url) openUrl(url).catch(notifyError);
+      },
+    },
+    { tool: "mailpit" as const, label: "Mailpit inbox", ready: up("mailpit"), need: "Starts Mailpit, then opens", readyText: "Open inbox", installed: installed("mailpit"), open: () => openUrl(toolUrl("mailpit", sites, mailUi) ?? "http://localhost:8025/").catch(notifyError) },
+    { tool: "phpmyadmin" as const, label: "phpMyAdmin", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Browse databases", installed: !!toolUrl("phpmyadmin", sites, mailUi), open: webTool("phpmyadmin") },
+    { tool: "adminer" as const, label: "Adminer", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Lightweight database admin", installed: !!toolUrl("adminer", sites, mailUi), open: webTool("adminer") },
+    { tool: "phpredisadmin" as const, label: "phpRedisAdmin", ready: up(web) && up("redis"), need: `Starts ${serviceLabels[web]} and Redis, then opens`, readyText: "Browse Redis keys", installed: !!toolUrl("phpredisadmin", sites, mailUi), open: webTool("phpredisadmin") },
   ];
   const readyCount = tools.filter((t) => t.installed && t.ready).length;
 
@@ -1049,20 +1045,19 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
     <FoldCard id="home-shortcuts" defaultOpen={true} title="Quick shortcuts" extra={<span className="text-xs text-muted">{readyCount} of {tools.length} ready</span>}>
       <div className="space-y-1">
         {tools.map((t) => {
-          const tiles = runtimeTiles[t.tool];
-          const hint = !t.installed ? "Not installed. Click to install" : t.ready ? t.readyText : t.need;
+          const tiles = tileFor(t.tool);
+          const hint = !t.installed ? "Not installed" : t.ready ? t.readyText : t.need;
           return (
             <button
               key={t.tool}
-              onClick={() => (t.installed ? t.open() : navigate("services"))}
-              disabled={t.installed && !t.ready}
+              onClick={() => (t.installed ? t.open() : useAppStore.getState().openService(t.tool))}
               className="group flex w-full items-center gap-3 rounded-xl border border-transparent px-2 py-2 text-left hover:border-line hover:bg-surface-2/60 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:border-transparent disabled:hover:bg-transparent"
             >
               <span className={clsx("flex size-8 shrink-0 items-center justify-center rounded-lg", tiles.className)} aria-hidden>
                 {tiles.icon(16)}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{t.label}</span>
+                <span className="block truncate text-sm font-medium">{t.label}</span>
                 <span className={clsx("block truncate text-xs", t.installed && t.ready ? "font-medium text-accent-text" : "text-muted")}>{hint}</span>
               </span>
               <ChevronRight size={15} className="shrink-0 text-muted" aria-hidden />
@@ -1089,7 +1084,7 @@ function ConnectPanel({ services, onCopy }: { services: ServiceInfo[]; onCopy: (
     setCopied(key);
     setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
   };
-  const allEnv = shown.map((s) => `# ${s.label}\n${envText(connection(s.kind, s.port).env)}`).join("\n\n");
+  const allEnv = shown.map((s) => `# ${s.label}\n${envText(connection(s).env)}`).join("\n\n");
 
   return (
     <FoldCard id="home-connect" defaultOpen={false}
@@ -1108,7 +1103,7 @@ function ConnectPanel({ services, onCopy }: { services: ServiceInfo[]; onCopy: (
       >
       <ul className="space-y-1.5">
         {shown.map((s) => {
-          const c = connection(s.kind, s.port);
+          const c = connection(s);
           const text = copyText(c, mode);
           return (
             <li key={s.kind}>
@@ -1118,7 +1113,7 @@ function ConnectPanel({ services, onCopy }: { services: ServiceInfo[]; onCopy: (
                 aria-label={`Copy ${s.label} connection`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-semibold text-muted">{s.label}</span>
+                  <span className="block text-xs font-medium text-muted">{s.label}</span>
                   <span className="block font-mono text-xs break-all whitespace-pre-wrap text-fg">{text}</span>
                 </span>
                 {copied === s.kind ? (
@@ -1140,55 +1135,22 @@ function ConnectPanel({ services, onCopy }: { services: ServiceInfo[]; onCopy: (
 
 /**
  * The most recent projects, at the top of the side column so the services keep the main
- * one: each opens its card on Sites, its site, or its folder.
+ * one: run, open, share, Git and the rest from each row (components/HomeProjects.tsx).
  */
 function ProjectList({ sites, onNew }: { sites: Site[]; onNew: () => void }) {
   const navigate = useAppStore((s) => s.navigate);
-  const openSite = useAppStore((s) => s.openSite);
-  const recent = [...sites].sort((a, b) => b.modified - a.modified).slice(0, 4);
   return (
     <FoldCard
       id="home-recent"
       defaultOpen={true}
       title={`Projects${sites.length ? ` · ${sites.length}` : ""}`}
       extra={
-        <button onClick={() => navigate("sites")} className="text-xs font-semibold text-accent-text hover:underline">
+        <button onClick={() => navigate("sites")} className="text-xs font-medium text-accent-text hover:underline">
           All ›
         </button>
       }
     >
-      {recent.length === 0 && <p className="px-1 py-2 text-sm text-muted">Each folder in www becomes a site.</p>}
-      <ul className="space-y-0.5">
-        {recent.map((site) => (
-          <li key={site.path} className="group flex items-center gap-1 rounded-xl hover:bg-surface-2/60">
-            <button type="button" onClick={() => openSite(site.path)} className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left" title={`${site.name}: open its card on Sites`}>
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-sm font-bold text-accent-text uppercase" aria-hidden>
-                {site.name.slice(0, 1)}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{site.name}</span>
-                <span className="block truncate text-xs text-muted">
-                  {site.framework ?? site.language}
-                  {site.gitBranch && ` · ${site.gitBranch}`}
-                </span>
-              </span>
-            </button>
-            <Button size="sm" variant="ghost" onClick={() => openUrl(site.url).catch(notifyError)} aria-label={`Open ${site.domain}`} title={`Open ${site.url}`}>
-              <ExternalLink size={14} />
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => openPath(site.path).catch(notifyError)} aria-label={`Open ${site.name} folder`} title="Open the folder">
-              <FolderOpen size={14} />
-            </Button>
-          </li>
-        ))}
-      </ul>
-      <button
-        onClick={onNew}
-        className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-line py-2 text-sm font-medium text-muted hover:border-accent/50 hover:bg-accent-soft/40 hover:text-accent-text"
-        title="New project (N)"
-      >
-        <Plus size={14} /> New project
-      </button>
+      <HomeProjects sites={sites} onNew={onNew} />
     </FoldCard>
   );
 }
@@ -1208,7 +1170,7 @@ function RecentActivity() {
     <FoldCard id="home-activity" defaultOpen={false}
         title="Recent activity"
         extra={
-          <button onClick={() => navigate("logs")} className="text-xs font-semibold text-accent-text hover:underline">
+          <button onClick={() => navigate("logs")} className="text-xs font-medium text-accent-text hover:underline">
             Logs ›
           </button>
         }

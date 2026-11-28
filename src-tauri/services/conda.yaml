@@ -1,0 +1,52 @@
+schema: 1
+id: conda
+kind: cli
+name: conda
+category: packages
+blurb: Python environments
+origin: Miniforge, conda-forge's installer (checksum checked), installed into LampRabit's folder without changing PATH or your shell; conda and mamba work in LampRabit's terminal
+homepage: https://conda-forge.org/download/
+license: BSD-3-Clause
+docs: https://docs.conda.io/
+keywords: [python, miniforge, mamba, environment]
+
+# The installer is downloaded, run into {{home}}/conda by `install` below, then removed.
+# The newest release with this platform's file: one sometimes ships without one.
+source:
+  - on: [windows]
+    github: conda-forge/miniforge
+    versions: newest
+    assets:
+      windows-x64: { file: Miniforge3-Windows-x86_64.exe, archive: file }
+      # No ARM build: the x64 one runs under Windows' emulation.
+      windows-arm64: { file: Miniforge3-Windows-x86_64.exe, archive: file }
+    save_as: Miniforge3.exe
+  - github: conda-forge/miniforge
+    versions: newest
+    assets:
+      linux-x64: { file: Miniforge3-Linux-x86_64.sh, archive: file }
+      linux-arm64: { file: Miniforge3-Linux-aarch64.sh, archive: file }
+      macos-x64: { file: Miniforge3-MacOSX-x86_64.sh, archive: file }
+      macos-arm64: { file: Miniforge3-MacOSX-arm64.sh, archive: file }
+    save_as: Miniforge3.sh
+# Written once the installer worked, so a half-finished install doesn't count.
+binary: installed.txt
+
+install:
+  clean: ["{{home}}/conda"]
+  run:
+    # Silent, for this user only, without PATH, the registry, shortcuts or Python
+    # registration. NSIS reads /D= as the rest of the command line: last and unquoted
+    # (`raw`, even with spaces in the path), with backslashes only (|backslash).
+    - program: "{{home}}/Miniforge3.exe"
+      on: [windows]
+      args: [/InstallationType=JustMe, /RegisterPython=0, /AddToPath=0, /NoRegistry=1, /NoShortcuts=1, /S]
+      raw: ["/D={{home|backslash}}/conda"]
+    # Batch mode (no questions, no shell profile changes) into a prefix.
+    - program: "{{home}}/Miniforge3.sh"
+      on: [unix]
+      args: [-b, -p, "{{home}}/conda"]
+  expect:
+    - { value: "{{home}}/conda/Scripts/conda.exe", on: [windows] }
+    - { value: "{{home}}/conda/bin/conda", on: [unix] }
+  remove: ["{{home}}/Miniforge3.exe", "{{home}}/Miniforge3.sh"]

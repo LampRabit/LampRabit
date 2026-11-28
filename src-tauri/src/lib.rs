@@ -1,7 +1,9 @@
 mod apps;
 mod cmd;
 mod backups;
+mod binding;
 mod catalog;
+mod clients;
 mod comfort;
 mod commands;
 mod deps;
@@ -23,8 +25,10 @@ mod imports;
 mod langver;
 mod layout;
 mod logs;
+mod manifest;
 mod manage;
 mod node;
+mod overrides;
 mod php;
 mod ports;
 mod procgroup;
@@ -34,7 +38,9 @@ mod relocate;
 mod runtimes;
 mod services;
 mod shims;
+mod setup;
 mod sites;
+mod sources;
 mod smoke;
 mod ssl;
 mod templategen;
@@ -227,6 +233,7 @@ async fn watch_ports(handle: AppHandle) {
             missing.remove(&site.name);
             let note = match &want {
                 Some(r) => format!("{} is now served from port {}", site.domain, r.port),
+                None if site.app_only => format!("{}'s dev server stopped; it shows a \"not running\" page until it's back", site.domain),
                 None => format!("{}'s dev server stopped; serving its files", site.domain),
             };
             logs::system(&handle, logs::Level::Info, note.clone());
@@ -572,6 +579,8 @@ pub fn run() {
             if let Err(e) = Layout::new(&settings.root_dir).ensure() {
                 warnings.push(format!("LampRabit can't use its environment folder {}: {e}. Choose another one in Settings → General.", settings.root_dir.display()));
             }
+            // Services the user added from a file, before anything lists services.
+            warnings.extend(manifest::load_local(&Layout::new(&settings.root_dir).services()));
             runtimes::clean_removed(&Layout::new(&settings.root_dir));
             runtimes::migrate_flat_composer(&Layout::new(&settings.root_dir));
             reconcile_versions(&mut settings);
@@ -621,6 +630,19 @@ pub fn run() {
             app.manage(StartupWarnings(std::sync::Mutex::new(warnings)));
             if let Ok(settings) = app.state::<AppState>().settings.try_read() {
                 refresh_shims(app.handle(), &settings);
+                // A Windows Rust on the GNU toolchain moves to MSVC once the Build Tools are
+                // there: GNU can't link most web frameworks (runtimes::rust_to_msvc).
+                if let Some(version) = settings.versions.get("rust").cloned().filter(|_| cfg!(windows)) {
+                    let root = settings.root_dir.clone();
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        match runtimes::rust_to_msvc(&Layout::new(&root), &version).await {
+                            Ok(true) => logs::system(&handle, logs::Level::Info, format!("Rust {version} now uses the MSVC toolchain (Visual Studio's C++ Build Tools are installed)")),
+                            Ok(false) => {}
+                            Err(e) => logs::system(&handle, logs::Level::Warn, format!("Rust {version} stays on the GNU toolchain: {e}")),
+                        }
+                    });
+                }
             }
 
             let handle = app.handle().clone();
@@ -635,6 +657,31 @@ pub fn run() {
 
             spawn_crash_restarts(app.handle());
             spawn_process_restarts(app.handle());
+
+            // Database clients' services files (KarotX): every local database, running or
+            // stopped. Each second; the projects' SQLite files are looked for every 15.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut sqlite = Vec::new();
+                let mut tick: u32 = 0;
+                loop {
+                    tick = tick.wrapping_add(1);
+                    let state = handle.state::<AppState>();
+                    let (settings, layout) = state.snapshot().await;
+                    if ServiceKind::all().into_iter().any(|k| k.manifest().connects.is_some() && settings.versions.get(&k.manifest().id).is_some()) {
+                        let running = state.supervisor.running_kinds().await;
+                        let found = if tick % 15 == 1 { Some(layout.clone()) } else { None };
+                        sqlite = tauri::async_runtime::spawn_blocking(move || {
+                            let sqlite = found.map(|l| backups::sqlite_databases(&l)).unwrap_or(sqlite);
+                            clients::refresh(&settings, &layout, &running, &sqlite);
+                            sqlite
+                        })
+                        .await
+                        .unwrap_or_default();
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+            });
 
             tauri::async_runtime::spawn(watch_ports(app.handle().clone()));
 
@@ -730,6 +777,7 @@ pub fn run() {
             switch_project_database,
             mcp_status,
             set_mcp_server,
+            set_db_client,
             mcp_connect,
             project_doctor,
             doctor_fix,
@@ -749,6 +797,8 @@ pub fn run() {
             git_repo_settings,
             git_set_repo_settings,
             git_sync,
+            git_sync_branch,
+            git_remote_tags,
             git_remote,
             git_set_identity,
             git_init,
@@ -756,6 +806,8 @@ pub fn run() {
             git_cancel,
             git_stashes,
             git_stash,
+            git_stash_files,
+            git_stash_file_diff,
             git_stage_hunk,
             git_resolve,
             git_tags,
@@ -775,6 +827,10 @@ pub fn run() {
             processes_all,
             restart_frankenphp_workers,
             runtime_requirements,
+            project_requirements,
+            project_service_offers,
+            template_service_offers,
+            bind_project_service,
             get_settings,
             save_settings,
             env_paths,
@@ -819,6 +875,12 @@ pub fn run() {
             log_history,
             clear_logs,
             restart_service,
+            service_options,
+            set_service_option,
+            inspect_service_file,
+            service_config_files,
+            add_service_file,
+            remove_local_service,
             list_sites,
             apply_sites,
             set_site_ssl,
@@ -833,6 +895,13 @@ pub fn run() {
             take_startup_warnings,
             open_in_editor,
             vc_runtime_status,
+            all_config_files,
+            stop_windows_service,
+            path_shadows,
+            put_commands_first,
+            put_node_first,
+            prepare_url,
+            exclude_from_defender,
             vc_runtime_install,
             runtime_updates,
             node_status,
@@ -845,10 +914,16 @@ pub fn run() {
             tunnel_start,
             tunnel_stop,
             tunnel_list,
-            ngrok_token_saved,
-            set_ngrok_token,
+            ngrok_tokens,
+            add_ngrok_token,
+            remove_ngrok_token,
+            set_default_ngrok_token,
+            cloudflare_connected,
+            cloudflare_login,
             trust_ca,
             list_databases,
+            pg_extensions,
+            set_pg_extension,
             list_backups,
             backup_database,
             restore_backup,

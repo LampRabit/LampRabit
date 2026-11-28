@@ -19,11 +19,12 @@ import { useAppUpdate } from "./lib/updates";
 import Overview from "./pages/Overview";
 import Notices from "./components/Notices";
 import BottomNav, { navLayout } from "./components/BottomNav";
-import { PageToolbarProvider } from "./components/PageToolbar";
+import { PageHeader, PageToolbarProvider } from "./components/PageToolbar";
 import Titlebar from "./components/Titlebar";
 import Diagnostics from "./components/Diagnostics";
 import FirstRunDialog from "./components/FirstRunDialog";
 import ShortcutsDialog from "./components/ShortcutsDialog";
+import CommandPalette from "./components/CommandPalette";
 import { useHotkeys } from "./lib/shortcuts";
 import { useStack } from "./lib/stack";
 import type { PageId } from "./lib/store";
@@ -114,6 +115,18 @@ function useGlobalShortcuts() {
         .then((p) => openPath(p.www))
         .catch(notifyError),
   });
+  // Ctrl/Cmd+K opens the command palette from anywhere, also while typing in a field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const s = useAppStore.getState();
+        s.setPaletteOpen(!s.paletteOpen);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 }
 
 // Home loads with the app; the other pages and the big dialogs are separate chunks, loaded
@@ -189,10 +202,11 @@ export default function App() {
                 hidden={id !== page}
                 className={clsx(
                   "motion-page mx-auto px-6 pb-10 sm:px-10",
-                  id === "overview" ? "max-w-[90rem] pt-8" : id === "sites" ? "max-w-[90rem] pt-4" : id === "logs" ? "h-full min-h-0 max-w-7xl overflow-hidden pt-4 pb-3" : "max-w-7xl pt-4",
+                  id === "overview" ? "max-w-[90rem] pt-8" : id === "sites" ? "max-w-[90rem] pt-4" : id === "logs" ? "flex h-full min-h-0 max-w-7xl flex-col overflow-hidden pt-4 pb-3" : "max-w-7xl pt-4",
                 )}
               >
                 <PageActiveContext.Provider value={id === page}>
+                  {id !== "overview" && <PageHeader page={id} />}
                   <PageBoundary>
                     <Suspense fallback={null}>{pages[id]}</Suspense>
                   </PageBoundary>
@@ -212,6 +226,7 @@ export default function App() {
         </Suspense>
         <FirstRunDialog />
         <ShortcutsDialog />
+        <CommandPalette />
       </div>
     </PageToolbarProvider>
   );

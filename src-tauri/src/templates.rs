@@ -38,6 +38,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("flask.yaml", include_str!("../templates/flask.yaml")),
     ("fastapi.yaml", include_str!("../templates/fastapi.yaml")),
     ("spring-boot.yaml", include_str!("../templates/spring-boot.yaml")),
+    ("spring-boot-gradle.yaml", include_str!("../templates/spring-boot-gradle.yaml")),
     ("java-webapp.yaml", include_str!("../templates/java-webapp.yaml")),
     ("go.yaml", include_str!("../templates/go.yaml")),
     ("gin.yaml", include_str!("../templates/gin.yaml")),
@@ -579,7 +580,11 @@ pub const PLACEHOLDERS: &[&str] = &[
     "db.password",
     "db.server_version",
     "venv.python",
+    "py",
+    "py.venv",
+    "py.add",
     "mvnw",
+    "gradlew",
     "java_major",
     "db.scheme",
     "db.charset",
@@ -744,7 +749,9 @@ fn placeholders(text: &str) -> Vec<String> {
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
         let Some(end) = rest[start..].find("}}") else { break };
-        out.push(rest[start + 2..start + end].trim().to_string());
+        // A filter (`|path`) isn't part of the name.
+        let inner = rest[start + 2..start + end].trim();
+        out.push(inner.split_once('|').map_or(inner, |(n, _)| n.trim()).to_string());
         rest = &rest[start + end + 2..];
     }
     out
@@ -879,9 +886,12 @@ impl Values {
         while let Some(start) = rest.find("{{") {
             let Some(end) = rest[start..].find("}}") else { break };
             out.push_str(&rest[..start]);
-            let name = rest[start + 2..start + end].trim();
+            let inner = rest[start + 2..start + end].trim();
+            // `|path`: a Java package as its folders (com.example.app → com/example/app).
+            let (name, filter) = inner.split_once('|').map_or((inner, None), |(n, f)| (n.trim(), Some(f.trim())));
             match name.strip_prefix("random:").and_then(|n| n.parse().ok()) {
                 Some(len) => out.push_str(&crate::projects::random_string(len)),
+                None if filter == Some("path") => out.push_str(&self.get(name).replace('.', "/")),
                 None => out.push_str(&self.get(name)),
             }
             rest = &rest[start + end + 2..];
@@ -914,6 +924,8 @@ pub struct TemplateInfo {
     pub path: Option<PathBuf>,
     pub uses_php: bool,
     pub uses_node: bool,
+    /// Some step runs Node (Laravel's frontend build): the wizard offers the package manager.
+    pub node_steps: bool,
     /// Lowest Python, Java, Go and Rust versions the template needs (LampRabit's own).
     pub python: Option<String>,
     pub java: Option<String>,
@@ -1029,6 +1041,7 @@ pub fn catalog(layout: &Layout) -> Catalog {
             path,
             uses_php: t.uses_php(),
             uses_node: t.uses_node(),
+            node_steps: t.steps.iter().any(|s| s.needs.iter().any(|n| n == "node")),
             python: t.requires.python.clone(),
             java: t.requires.java.clone(),
             go: t.requires.go.clone(),
@@ -1068,9 +1081,30 @@ pub fn inside(base: &Path, relative: &str) -> Result<PathBuf> {
 /// it doesn't show up in the wizard until renamed.
 pub const EXAMPLE: &str = include_str!("../templates/example.yaml.txt");
 
+/// A template's YAML by id: yours (in the templates folder) first, else the built-in one.
+/// The CLI and MCP hand it out so an assistant can start a new template from an existing one.
+pub fn source(layout: &Layout, id: &str) -> Option<String> {
+    let mine = std::fs::read_dir(folder(layout)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "yaml" || x == "yml"));
+    for path in mine {
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && parse_text(&text).is_ok_and(|t| t.id == id) {
+                return Some(text);
+            }
+    }
+    BUILT_IN.iter().map(|(_, text)| *text).find(|text| parse_text(text).is_ok_and(|t| t.id == id)).map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_java_package_becomes_its_folders() {
+        let values = Values(BTreeMap::from([("vars.package".to_string(), "com.acme.shop".to_string())]));
+        assert_eq!(values.render("src/main/java/{{vars.package|path}}/HelloController.java"), "src/main/java/com/acme/shop/HelloController.java");
+        assert_eq!(values.render("package {{ vars.package }};"), "package com.acme.shop;");
+        assert_eq!(placeholders("{{vars.package|path}}/x"), ["vars.package"]);
+    }
 
     #[test]
     fn built_in_templates_load() {
