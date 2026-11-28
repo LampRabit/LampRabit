@@ -26,7 +26,9 @@ needs:
 system_needs:
   - command: erl
     on: [unix]
-    hint: "RabbitMQ runs on Erlang, which isn't installed. Install it with your system's packages (sudo apt install erlang-nox, sudo dnf install erlang, or brew install erlang), then start RabbitMQ again."
+    # Ubuntu's and Debian's own erlang-nox is too old for RabbitMQ 4 (Ubuntu 24.04 has Erlang
+    # 25; it needs 26.2+): RabbitMQ's Erlang PPA has a current one (2026-11-28).
+    hint: "RabbitMQ runs on Erlang 26.2 or newer, which isn't installed. macOS: brew install erlang. Ubuntu: sudo add-apt-repository ppa:rabbitmq/rabbitmq-erlang, then sudo apt install erlang-nox (Ubuntu's own Erlang is too old). Fedora: sudo dnf install erlang. Then start RabbitMQ again."
 ports:
   amqp: { default: 5672, hint: "AMQP, what apps connect to", label: AMQP }
   management: { default: 15672, hint: "Its management console", label: Management console }

@@ -4,6 +4,9 @@ name: Elasticsearch
 category: search
 blurb: Search engine
 origin: "Official Elasticsearch archives (SHA-512 checked) with their own Java; one node, security off, 512 MB of memory unless you give it more"
+# Elastic stopped publishing Intel macOS archives: 8.19.25+, 9.5.6+ and the rest are 404s
+# (checked 2026-11-28; 8.19.0 and 9.0.0 still had them). An old, unpatched release isn't offered.
+unavailable: { value: "Elastic no longer publishes Elasticsearch for Intel Macs. Use Meilisearch or Typesense for search, or an Apple silicon Mac.", on: [macos-x64] }
 homepage: https://www.elastic.co/elasticsearch
 license: AGPL-3.0
 source:
@@ -17,7 +20,6 @@ source:
     windows-x64: { file: "elasticsearch-{version}-windows-x86_64.zip", archive: zip }
     linux-x64: { file: "elasticsearch-{version}-linux-x86_64.tar.gz", archive: targz }
     linux-arm64: { file: "elasticsearch-{version}-linux-aarch64.tar.gz", archive: targz }
-    macos-x64: { file: "elasticsearch-{version}-darwin-x86_64.tar.gz", archive: targz }
     macos-arm64: { file: "elasticsearch-{version}-darwin-aarch64.tar.gz", archive: targz }
 binary: "bin/elasticsearch{{script}}"
 ports:

@@ -55,6 +55,9 @@ run:
   program: "{{home}}/bin/opensearch{{script}}"
   env:
     OPENSEARCH_PATH_CONF: "{{etc}}"
+    # Its bundled JDK: OpenSearch otherwise takes JAVA_HOME first, and refuses one older
+    # than it needs ("OpenSearch requires Java 21; your Java version from … 17").
+    OPENSEARCH_JAVA_HOME: "{{home}}/jdk"
 health: { http: { path: / } }
 behaviour: { heavy: true, slow: true }
 config: "{{etc}}/opensearch.yml"

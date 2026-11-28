@@ -81,6 +81,9 @@ Everything added, changed and fixed on the way to the next release, written for 
 - New Django projects accept forms sent through a shared link (Cloudflare and ngrok addresses are trusted for CSRF).
 - With "Manage hosts file" off, installing a web tool still asked for administrator rights.
 - MySQL on Intel Macs says it has no build any more (Oracle stopped publishing them) instead of failing on a missing checksum.
+- **OpenSearch** didn't start where `JAVA_HOME` points to an older Java ("OpenSearch requires Java 21"): it now always uses the Java it ships with.
+- **RabbitMQ on Linux**: the install hint pointed to Ubuntu's own Erlang, which is too old for RabbitMQ 4; it now gives RabbitMQ's Erlang PPA (and Erlang 26.2+ as the requirement).
+- Elasticsearch on Intel Macs says it has no build any more (Elastic stopped publishing them) instead of failing on a missing checksum.
 
 ## Rust on Windows
 - LampRabit's Rust uses the **MSVC toolchain when Visual Studio's C++ Build Tools are installed**, and moves an existing Rust to it. Without them it keeps the GNU toolchain, which can't build most Rust web frameworks (axum, actix); a project that fails that way says what to install.

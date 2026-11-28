@@ -46,6 +46,9 @@ What changed in each LampRabit release. Downloads are on the [Releases page](htt
 - phpMyAdmin answered "unavailable" right after installing; MySQL backups couldn't be restored (GTID lines); pgAdmin 9.19, published without its JavaScript, is skipped.
 - Windows: another stack's Windows service holding a port can be freed, LampRabit's commands can go first in the system PATH, and Settings → Troubleshooting can exclude LampRabit from Windows Security scans (which stalled Composer).
 - MySQL on Intel Macs says it has no build any more instead of failing on a missing checksum.
+- **OpenSearch** didn't start where `JAVA_HOME` points to an older Java ("OpenSearch requires Java 21"): it now always uses the Java it ships with.
+- **RabbitMQ on Linux**: the install hint pointed to Ubuntu's own Erlang, which is too old for RabbitMQ 4; it now gives RabbitMQ's Erlang PPA (and Erlang 26.2+ as the requirement).
+- Elasticsearch on Intel Macs says it has no build any more (Elastic stopped publishing them) instead of failing on a missing checksum.
 - Home and Settings no longer crash on a service added from a file.
 
 ## 0.6.0
