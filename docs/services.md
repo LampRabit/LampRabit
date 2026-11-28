@@ -428,7 +428,7 @@ needs:
   - { runtime: java, min: "11", since: "10", until: "11", why: Tomcat runs on the active Java }
   - { runtime: java, min: "17", since: "11", why: Tomcat runs on the active Java }
 system_needs:
-  - { command: erl, on: [unix], hint: "Install Erlang with your system's packages (sudo apt install erlang-nox), then start RabbitMQ again." }
+  - { command: erl, on: [unix], hint: "Install Erlang 26.2 or newer (Ubuntu: ppa:rabbitmq/rabbitmq-erlang, then sudo apt install erlang-nox), then start RabbitMQ again." }
 ```
 
 `needs` names a runtime LampRabit installs: `java`, `erlang`, `python`, `postgres`, or `node` (NVM's). The install dialog installs it first (picking `prefer` when several versions fit), and the service won't start until it's installed in a version from `min` up to `max` (by prefix: `3.14` takes 3.14.x); the error says what to install. `since` and `until` limit a need to some of the service's own versions (from `since` on, below `until`), for requirements that change between releases; while listing, before a version is chosen, only needs without `until` count. `{{needs.<id>.home}}` and `{{needs.<id>.bin}}` point at it. `system_needs` looks for a command on PATH that LampRabit can't provide and shows `hint` when it's missing.

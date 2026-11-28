@@ -5,7 +5,7 @@ name: Erlang
 category: queues
 blurb: Runs RabbitMQ
 origin: Official Erlang/OTP builds for Windows (checksum checked)
-unavailable: { value: "Erlang has no official Linux or macOS builds: install it with your system's packages (sudo apt install erlang-nox, sudo dnf install erlang, or brew install erlang); RabbitMQ uses it.", on: [linux, macos] }
+unavailable: { value: "Erlang has no official Linux or macOS builds: install Erlang 26.2 or newer with your system's packages (macOS: brew install erlang; Ubuntu: sudo add-apt-repository ppa:rabbitmq/rabbitmq-erlang, then sudo apt install erlang-nox, since Ubuntu's own is too old; Fedora: sudo dnf install erlang). RabbitMQ uses it.", on: [linux, macos] }
 homepage: https://www.erlang.org
 license: Apache-2.0
 keywords: [otp, rabbitmq]
