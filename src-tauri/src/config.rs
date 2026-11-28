@@ -7,6 +7,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 
+/// An ngrok authtoken as LampRabit lists it; the token itself is in the keychain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NgrokToken {
+    pub id: String,
+    /// The user's name for it ("Work", "Personal").
+    pub label: String,
+    /// Its last four characters, to tell tokens apart without showing them.
+    pub last4: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -17,6 +28,11 @@ pub struct Settings {
     /// The user's domain on Cloudflare, for sharing projects at <project>.<domain> through
     /// named tunnels. Empty until they set it in Settings → Sharing.
     pub cloudflare_domain: String,
+    /// Saved ngrok authtokens: names only. Each secret is in the system keychain under its
+    /// id (tunnels.rs), never in this file.
+    pub ngrok_tokens: Vec<NgrokToken>,
+    /// The token a share uses when none is picked (an id from `ngrok_tokens`).
+    pub ngrok_default: Option<String>,
     pub ports: Ports,
     pub versions: Versions,
     /// The web servers that run, side by side. The first is the primary one: it has the
@@ -577,6 +593,8 @@ impl Default for Settings {
             root_dir: default_root(),
             tld: "test".into(),
             cloudflare_domain: String::new(),
+            ngrok_tokens: Vec::new(),
+            ngrok_default: None,
             ports: Ports::default(),
             versions: Versions::default(),
             web_servers: vec![Server::Apache],

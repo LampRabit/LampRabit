@@ -43,6 +43,10 @@ pub(crate) async fn get_settings(state: State<'_, AppState>) -> Result<Settings>
 #[tauri::command]
 pub(crate) async fn save_settings(app: AppHandle, state: State<'_, AppState>, mut settings: Settings) -> Result<Settings> {
     let old = state.settings.read().await.clone();
+    // The ngrok tokens are changed only by their own commands (their secrets are in the
+    // keychain): a page's settings loaded before a token was added must not drop it.
+    settings.ngrok_tokens = old.ngrok_tokens.clone();
+    settings.ngrok_default = old.ngrok_default.clone();
     check_values(&mut settings)?;
     check_ports(&settings)?;
     let layout = Layout::new(&settings.root_dir);

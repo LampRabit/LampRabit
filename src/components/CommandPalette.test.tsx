@@ -82,7 +82,7 @@ describe("the command palette", () => {
     await userEvent.type(await screen.findByRole("combobox"), "ngrok");
     await userEvent.keyboard("{Enter}");
     // The Ngrok token setting itself, in Sharing.
-    expect(useAppStore.getState().settingsFocus).toBe("sharing#Ngrok authtoken");
+    expect(useAppStore.getState().settingsFocus).toBe("sharing#Ngrok authtokens");
 
     cleanup();
     show();

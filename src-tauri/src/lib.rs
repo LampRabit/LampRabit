@@ -233,6 +233,7 @@ async fn watch_ports(handle: AppHandle) {
             missing.remove(&site.name);
             let note = match &want {
                 Some(r) => format!("{} is now served from port {}", site.domain, r.port),
+                None if site.app_only => format!("{}'s dev server stopped; it shows a \"not running\" page until it's back", site.domain),
                 None => format!("{}'s dev server stopped; serving its files", site.domain),
             };
             logs::system(&handle, logs::Level::Info, note.clone());
@@ -629,6 +630,19 @@ pub fn run() {
             app.manage(StartupWarnings(std::sync::Mutex::new(warnings)));
             if let Ok(settings) = app.state::<AppState>().settings.try_read() {
                 refresh_shims(app.handle(), &settings);
+                // A Windows Rust on the GNU toolchain moves to MSVC once the Build Tools are
+                // there: GNU can't link most web frameworks (runtimes::rust_to_msvc).
+                if let Some(version) = settings.versions.get("rust").cloned().filter(|_| cfg!(windows)) {
+                    let root = settings.root_dir.clone();
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        match runtimes::rust_to_msvc(&Layout::new(&root), &version).await {
+                            Ok(true) => logs::system(&handle, logs::Level::Info, format!("Rust {version} now uses the MSVC toolchain (Visual Studio's C++ Build Tools are installed)")),
+                            Ok(false) => {}
+                            Err(e) => logs::system(&handle, logs::Level::Warn, format!("Rust {version} stays on the GNU toolchain: {e}")),
+                        }
+                    });
+                }
             }
 
             let handle = app.handle().clone();
@@ -900,8 +914,10 @@ pub fn run() {
             tunnel_start,
             tunnel_stop,
             tunnel_list,
-            ngrok_token_saved,
-            set_ngrok_token,
+            ngrok_tokens,
+            add_ngrok_token,
+            remove_ngrok_token,
+            set_default_ngrok_token,
             cloudflare_connected,
             cloudflare_login,
             trust_ca,

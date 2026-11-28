@@ -29,7 +29,8 @@ steps:
 
         # Added by LampRabit: the project is served at {{url}}, through its web server.
         ALLOWED_HOSTS = ["127.0.0.1", "localhost", "{{domain}}", ".{{domain}}"]
-        CSRF_TRUSTED_ORIGINS = ["{{url}}"]
+        # The tunnels LampRabit's Share button opens, so forms work on a shared link too.
+        CSRF_TRUSTED_ORIGINS = ["{{url}}", "https://*.trycloudflare.com", "https://*.ngrok-free.app", "https://*.ngrok.app"]
   - name: Installing Django REST framework
     if: vars.api == drf
     run: "{{py.add}} djangorestframework"

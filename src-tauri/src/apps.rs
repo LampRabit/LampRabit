@@ -29,7 +29,7 @@ use crate::{
     layout::{Layout, exe},
     node,
     procgroup::{self, ProcGroup},
-    projects::{shell, strip_ansi},
+    projects::{local_program, shell, strip_ansi},
     shims,
 };
 
@@ -470,10 +470,18 @@ impl Apps {
         let (apps, app, layout, name) = (self.clone(), app.clone(), layout.clone(), name.to_string());
         tauri::async_runtime::spawn(async move {
             let mut lines = BufReader::new(reader).lines();
+            let mut explained = false;
             while let Ok(Some(line)) = lines.next_line().await {
                 let line = strip_ansi(&line);
-                if !line.trim().is_empty() {
-                    apps.record(&app, &layout, &name, stream, line).await;
+                if line.trim().is_empty() {
+                    continue;
+                }
+                // Rust's GNU toolchain on Windows without the Build Tools: say what fixes it.
+                let hint = !explained && line.contains("error calling dlltool");
+                apps.record(&app, &layout, &name, stream, line).await;
+                if hint {
+                    explained = true;
+                    apps.record(&app, &layout, &name, "command", crate::runtimes::RUST_GNU_HINT.to_string()).await;
                 }
             }
         });
@@ -522,7 +530,7 @@ impl Apps {
                 if command.is_empty() {
                     return Err(Error::msg(format!("Enter the command that runs {name}, such as npm run dev.")));
                 }
-                shell(&command.replace("{port}", &config.port.to_string()))
+                shell(&local_program(&dir, &command.replace("{port}", &config.port.to_string())))
             }
             AppMode::File => {
                 if !dir.join(&config.file).is_file() {
@@ -575,7 +583,9 @@ impl Apps {
             AppMode::Command => config.command.replace("{port}", &config.port.to_string()),
             AppMode::File => format!("node {}", args.join(" ")),
         };
-        self.record(app, layout, name, "command", format!("Starting {shown} on Node {version}, port {}", config.port)).await;
+        // `version` is Node's; Python, Go, Rust and Java apps have none here.
+        let on = if version.is_empty() { String::new() } else { format!(" on Node {version}") };
+        self.record(app, layout, name, "command", format!("Starting {shown}{on}, port {}", config.port)).await;
         if let Some(out) = child.stdout.take() {
             self.pipe(app, layout, name, "output", out);
         }
@@ -587,16 +597,13 @@ impl Apps {
         let (apps, handle, n, layout_c) = (self.clone(), app.clone(), name.to_string(), layout.clone());
         tauri::async_runtime::spawn(async move {
             let code = child.wait().await.ok().and_then(|s| s.code());
-            let note = match code {
-                Some(0) | None => "The app stopped".to_string(),
-                Some(c) => format!("The app exited with code {c}"),
-            };
-            apps.record(&handle, &layout_c, &n, "command", note).await;
             let mut crashed = false;
+            let mut asked = false;
             apps.update(&handle, &n, |e| {
                 if e.run != run {
                     return;
                 }
+                asked = e.stopping;
                 e.group = None;
                 e.status.state = if e.stopping || code == Some(0) { "stopped" } else { "crashed" };
                 crashed = e.status.state == "crashed";
@@ -604,6 +611,13 @@ impl Apps {
                 e.status.pid = None;
             })
             .await;
+            // Stopping ends the whole process tree, which Windows reports as code 1.
+            let note = match code {
+                Some(0) | None => "The app stopped".to_string(),
+                Some(_) if asked => "The app stopped".to_string(),
+                Some(c) => format!("The app exited with code {c}"),
+            };
+            apps.record(&handle, &layout_c, &n, "command", note).await;
             if crashed {
                 apps.report_crash(&handle, &n, code, false, false).await;
             }
@@ -673,7 +687,7 @@ impl Apps {
             Some(port) => command.replace("{port}", &port.to_string()),
             None => command.to_string(),
         };
-        let (program, args) = shell(&command);
+        let (program, args) = shell(&local_program(&dir, &command));
         std::fs::create_dir_all(logs::project_dir(&layout.logs()))?;
         Self::trim_log(layout, &key);
         let mut cmd = tokio::process::Command::new(&program);
@@ -882,7 +896,7 @@ impl Apps {
         }
         let dir = layout.www().join(name);
         let path = Self::command_path(settings, layout, name);
-        let (program, args) = shell(command);
+        let (program, args) = shell(&local_program(&dir, command));
         std::fs::create_dir_all(logs::project_dir(&layout.logs()))?;
         Self::trim_log(layout, name);
         let mut cmd = tokio::process::Command::new(&program);

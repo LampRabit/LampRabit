@@ -13,7 +13,7 @@ use tokio::{
 };
 
 use crate::{
-    config::Settings,
+    config::{NgrokToken, Settings},
     error::{Error, Result},
     layout::{Layout, exe},
     logs::{self, Level},
@@ -59,19 +59,63 @@ pub struct Tunnels {
     entries: Arc<Mutex<HashMap<String, Entry>>>,
 }
 
-pub fn ngrok_token() -> Option<String> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_NGROK).ok()?.get_password().ok()
+/// The keychain entry holding one saved ngrok authtoken.
+fn ngrok_entry(id: &str) -> Result<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, &format!("{KEYRING_NGROK}:{id}")).map_err(|e| Error::msg(format!("The system keychain isn't available: {e}")))
 }
 
-pub fn set_ngrok_token(token: Option<&str>) -> Result<()> {
-    let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_NGROK).map_err(|e| Error::msg(format!("Keychain unavailable: {e}")))?;
-    match token.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(t) => entry.set_password(t).map_err(|e| Error::msg(format!("Couldn't save the token: {e}"))),
-        None => match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(Error::msg(format!("Couldn't remove the token: {e}"))),
-        },
+/// The authtoken a share uses: the one picked, else the default, else the first saved.
+pub fn ngrok_token(settings: &Settings, id: Option<&str>) -> Option<String> {
+    let id = id.or(settings.ngrok_default.as_deref()).or_else(|| settings.ngrok_tokens.first().map(|t| t.id.as_str()))?;
+    ngrok_entry(id).ok()?.get_password().ok()
+}
+
+/// Checks a pasted authtoken and its name before anything is stored.
+pub fn check_ngrok_token(settings: &Settings, label: &str, token: &str) -> Result<()> {
+    if label.is_empty() || label.chars().count() > 40 {
+        return Err(Error::msg("Give the token a name of up to 40 characters, such as Work or Personal."));
     }
+    if settings.ngrok_tokens.iter().any(|t| t.label.eq_ignore_ascii_case(label)) {
+        return Err(Error::msg(format!("A token called {label} is already saved. Pick another name, or remove that one first.")));
+    }
+    // ngrok's authtokens are one long word of letters, digits and _ (about 49 characters).
+    if token.len() < 20 || !token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err(Error::msg("That doesn't look like an ngrok authtoken. Copy it from dashboard.ngrok.com → Your Authtoken."));
+    }
+    Ok(())
+}
+
+/// Saves an authtoken in the keychain; the returned entry goes into the settings.
+pub fn store_ngrok_token(label: &str, token: &str) -> Result<NgrokToken> {
+    let id = format!("{:x}", crate::diagnose::now_ms());
+    ngrok_entry(&id)?.set_password(token).map_err(|e| Error::msg(format!("Couldn't save the token in the system keychain: {e}")))?;
+    let last4 = token.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    Ok(NgrokToken { id, label: label.to_string(), last4 })
+}
+
+/// Removes an authtoken from the keychain (gone already is fine).
+pub fn forget_ngrok_token(id: &str) -> Result<()> {
+    match ngrok_entry(id)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(Error::msg(format!("Couldn't remove the token from the system keychain: {e}"))),
+    }
+}
+
+/// Deletes the single token LampRabit kept before several could be saved (uninstall).
+pub fn forget_old_ngrok_token() {
+    if let Ok(old) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_NGROK) {
+        let _ = old.delete_credential();
+    }
+}
+
+/// The single token LampRabit kept before several could be saved, moved to a "Default"
+/// entry of the list (once; the old keychain entry is deleted).
+pub fn migrate_ngrok_token() -> Option<NgrokToken> {
+    let old = keyring::Entry::new(KEYRING_SERVICE, KEYRING_NGROK).ok()?;
+    let token = old.get_password().ok()?;
+    let saved = store_ngrok_token("Default", token.trim()).ok()?;
+    let _ = old.delete_credential();
+    Some(saved)
 }
 
 fn emit(app: &AppHandle) {
@@ -104,7 +148,9 @@ impl Tunnels {
         }
     }
 
-    /// Starts sharing a site (by its HTTP port and domain) or a plain local port.
+    /// Starts sharing a site (by its HTTP port and domain) or a plain local port; ngrok uses
+    /// the saved token `ngrok_token_id`, or the default one.
+    #[allow(clippy::too_many_arguments)]
     pub async fn start(
         &self,
         app: &AppHandle,
@@ -113,6 +159,7 @@ impl Tunnels {
         provider: Provider,
         site: Option<&Site>,
         port: Option<u16>,
+        ngrok_token_id: Option<&str>,
     ) -> Result<Tunnel> {
         let (id, target, upstream, host) = match (site, port) {
             (Some(site), _) => {
@@ -129,7 +176,7 @@ impl Tunnels {
         let label = if provider == Provider::Ngrok { "Ngrok" } else { "Cloudflare Tunnel (cloudflared)" };
         let program = match provider {
             Provider::Ngrok => {
-                let version = settings.versions.ngrok.clone().ok_or_else(|| Error::msg("Install Ngrok from Services → Developer tools first."))?;
+                let version = settings.versions.ngrok.clone().ok_or_else(|| Error::msg("Install Ngrok from Services → Ngrok first."))?;
                 layout.bin("ngrok", &version).join(exe("ngrok"))
             }
             _ => cloudflared(settings, layout)?,
@@ -143,8 +190,8 @@ impl Tunnels {
         let mut cmd = tokio::process::Command::new(&program);
         match provider {
             Provider::Ngrok => {
-                let token = ngrok_token().ok_or_else(|| {
-                    Error::msg("Add your Ngrok authtoken in Settings → Sharing first (free at dashboard.ngrok.com).")
+                let token = ngrok_token(settings, ngrok_token_id).ok_or_else(|| {
+                    Error::msg("Add an ngrok authtoken first: Services → Ngrok, or Settings → Sharing (free at dashboard.ngrok.com).")
                 })?;
                 cmd.args(["http", &upstream, "--log", "stdout", "--log-format", "json"]);
                 if let Some(h) = &host {
@@ -368,6 +415,19 @@ fn parse_cloudflare(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ngrok_tokens_need_a_free_name_and_a_token_shape() {
+        let mut settings = Settings::default();
+        let token = "2abcDEFghiJKLmnoPQRstuVWX_yz0123456789abcdefGHIJ";
+        assert!(check_ngrok_token(&settings, "Work", token).is_ok());
+        assert!(check_ngrok_token(&settings, "", token).is_err(), "a name is needed");
+        assert!(check_ngrok_token(&settings, "Work", "short").is_err());
+        assert!(check_ngrok_token(&settings, "Work", "not a token at all, has spaces").is_err());
+        settings.ngrok_tokens.push(NgrokToken { id: "1".into(), label: "Work".into(), last4: "GHIJ".into() });
+        assert!(check_ngrok_token(&settings, "work", token).is_err(), "names are unique, whatever the case");
+        assert!(check_ngrok_token(&settings, "Personal", token).is_ok());
+    }
 
     #[test]
     fn parses_ngrok_url_and_errors() {

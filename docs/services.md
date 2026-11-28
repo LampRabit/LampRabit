@@ -145,6 +145,20 @@ source:
 
 `link` needs a `version` group and may have a `label` group. Without `download`, the link itself is the download. `labels: [Mainline, Stable]` names the versions found, newest first. Without `variants`, `versions` picks among the versions found (`latest`, `per-line`…).
 
+With `text: true`, `link` runs over the page's text instead of its links, for vendors that list their files in plain text. Its groups are `version` and, optionally, `link` (the file, relative to the page), `sha256` or `sha3` (the hash, which then counts as the checksum) and `label`. With `assets`, only rows whose `link` contains this platform's `file` count, so `file` can be a name's fixed part:
+
+```yaml
+source:
+  page:
+    url: https://www.sqlite.org/download.html
+    text: true
+    link: "PRODUCT,(?P<version>[0-9.]+),(?P<link>[0-9]+/sqlite-tools-[a-z0-9-]+\\.zip),[0-9]+,(?P<sha3>[0-9a-f]+)"
+  assets:
+    windows-x64: { file: sqlite-tools-win-x64-, archive: zip }
+```
+
+Without a `link` group, `download` gives the address (Rust reads its stable version from a TOML file and downloads `rustup-init` from `{asset}`).
+
 #### Shared by `json` and `page`
 
 - `versions: all` keeps every release the list gives.
@@ -301,7 +315,7 @@ once:
       - { program: "{{home}}/venv/bin/python3", args: ["{{var.package}}/setup.py", load-servers, "{{tmp}}/servers.json"], cwd: "{{var.package}}" }
 ```
 
-A command may have `path` (folders put in front of PATH) and `cwd`. A single-file download with install steps is saved as `source.save_as` (`pgadmin4-{version}-py3-none-any.whl`). `{{ports.<id>.<port>}}` is another service's port, and `if: installed.<id>` holds when that service is installed. A var case can be a `glob` instead of a `value`: the first existing path that matches (`{{home}}/venv/lib/python*/site-packages/pgadmin4`).
+A command may have `path` (folders put in front of PATH), `cwd` and `env` (variables for that command only: rustup's `RUSTUP_HOME` and `CARGO_HOME` inside the install). `install` may also have `expect`, paths that must exist once the steps ran (an installer can exit 0 without installing; `on` picks per platform), and `remove`, paths deleted once everything worked (the installer itself). A single-file download with install steps is saved as `source.save_as` (`pgadmin4-{version}-py3-none-any.whl`; give each platform's source its own when the names differ, `Miniforge3.exe` and `Miniforge3.sh`). `{{ports.<id>.<port>}}` is another service's port, and `if: installed.<id>` holds when that service is installed. A var case can be a `glob` instead of a `value`: the first existing path that matches (`{{home}}/venv/lib/python*/site-packages/pgadmin4`).
 
 LampRabit's own manifests may also use `external` (a copy installed by the software's own installer, used while LampRabit has none; `paths` may read `{{env.<VAR>}}`) and `run.elevated` (Windows with administrator rights: LampRabit starts the service with these arguments and stands in for it, as PostgreSQL needs).
 
@@ -498,7 +512,7 @@ connects:
 | `{{setting.<name>}}` | One of its `settings` |
 | `{{root}}` | LampRabit's folder |
 
-Folder paths: whatever follows a folder placeholder up to the next space is a path, so `{{etc}}/my.ini` and `--dir={{data}}/x` get this OS's separator (`\` on Windows). Add `|slash` to keep forward slashes (`{{data|slash}}`), which config files and programs built with MSYS2 want. An unknown placeholder is an error when the manifest is read, not when the service starts.
+Folder paths: whatever follows a folder placeholder up to the next space is a path, so `{{etc}}/my.ini` and `--dir={{data}}/x` get this OS's separator (`\` on Windows). Add `|slash` to keep forward slashes (`{{data|slash}}`), which config files and programs built with MSYS2 want, or `|backslash` for backslashes only, whatever the LampRabit folder was written with (an NSIS installer's `/D={{home|backslash}}/conda`). An unknown placeholder is an error when the manifest is read, not when the service starts.
 
 ## Per-platform values
 

@@ -35,6 +35,7 @@ import clsx from "clsx";
 import { api, runtimeLabels, serviceLabels, type AppInfo, type AppStatus, type CommandRun, type Language, type ProjectFacts, type ProjectFile, type ProjectProcess, type Server, type DomainTarget, type ServiceKind, type Settings, type Site, type SitesInfo } from "../lib/api";
 import { useAppStore, notifyError } from "../lib/store";
 import Dialog from "../components/Dialog";
+import ProjectAvatar from "../components/ProjectAvatar";
 import ProjectDomains from "../components/ProjectDomains";
 import ProjectDependencies from "../components/ProjectDependencies";
 import ProjectGit, { CloneDialog } from "../components/ProjectGit";
@@ -317,28 +318,6 @@ function Banner({ icon: Icon, tone, text, action }: { icon: LucideIcon; tone: "i
   );
 }
 
-function Avatar({ site, status, size = "md" }: { site: Site; status?: AppStatus; size?: "md" | "lg" }) {
-  return (
-    <span className="relative shrink-0">
-      <span
-        className={clsx(
-          "flex items-center justify-center bg-surface-2 font-medium text-muted",
-          size === "lg" ? "size-12 rounded-xl text-lg" : "size-9 rounded-lg text-sm",
-        )}
-        aria-hidden
-      >
-        {(site.framework && site.framework !== "PHP" && site.framework !== "Static" ? site.framework : site.name).charAt(0).toUpperCase()}
-      </span>
-      {(isActive(status) || site.route) && (
-        <span
-          className={clsx("absolute -right-0.5 -bottom-0.5 rounded-full border-2 border-surface", size === "lg" ? "size-3.5" : "size-3", site.route || status?.state === "running" ? "bg-ok" : "bg-warn")}
-          title={site.route ? `Served from port ${site.route.port}` : "Starting"}
-        />
-      )}
-    </span>
-  );
-}
-
 function ProjectRow({ site, status, selected, onSelect }: { site: Site; status?: AppStatus; selected: boolean; onSelect: () => void }) {
   const { start, stop } = useAppActions(site.name);
   const active = isActive(status);
@@ -361,7 +340,7 @@ function ProjectRow({ site, status, selected, onSelect }: { site: Site; status?:
         selected ? "bg-accent-soft" : "hover:bg-surface-2",
       )}
     >
-      <Avatar site={site} status={status} />
+      <ProjectAvatar site={site} status={status} />
       <span className="min-w-0 flex-1">
         <span className={clsx("block truncate text-sm font-medium", selected && "text-accent-text")}>{site.name}</span>
         <span className="block truncate text-xs text-muted">
@@ -606,7 +585,7 @@ function ProjectDetail({ site, info, status, tab, setTab, onSelect }: { site: Si
       <Card className="p-5 shadow-card">
         {/* Title: the project, its one framework (or language), and where it stands */}
         <div className="flex flex-wrap items-start gap-4">
-          <Avatar site={site} status={status} size="lg" />
+          <ProjectAvatar site={site} status={status} size="lg" />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
               <h2 className="truncate text-2xl font-medium tracking-tight text-fg">{site.name}</h2>

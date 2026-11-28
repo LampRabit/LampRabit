@@ -7,6 +7,7 @@ Every working session with an AI agent, newest first. Two kinds of files:
 
 | Date | Prompts | Handoff | Topic |
 |---|---|---|---|
+| 2026-11-28 | — | [notes](2026-11-28-smoke-tunnels-hydradb.md) | Smoke test failures fixed, shared app projects no longer expose their files (checked with Flask, Go, Gin, axum, Spring Boot), issue #24, Rust on Windows uses MSVC, phase 27 E7f (SQLite, conda, Rust in YAML), 0.7.0 readied; HydraDB and install scripts on hold |
 | 2026-11-26 | — | [notes](2026-11-26-tiles-stashes-pg-extensions.md) | Compact tiles with detail, opaque menus (portal), Git Stashes tab, PostgreSQL extensions panel |
 | 2026-11-25 | — | [notes](2026-11-25-owner-list.md) | Owner's 12 items: title bar, Laravel serve commands, links start their service, Git branch pull/push and tags, Python/templates, templates from CLI/MCP, docs/since-0.6.md, Node on a fresh PATH, Home profile button and layouts |
 | 2026-11-24 | — | [notes](2026-11-24-usability-fixes.md) | Usability fixes: freeing ports (admin), stale port errors, .test domains, pgAdmin, NVM, live refresh; second list: dependent services, default database app on Services, pgAdmin 9.19 skipped, pip/uv/conda |

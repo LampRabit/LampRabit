@@ -171,7 +171,14 @@ async fn command_line(app: &AppHandle, with_project: bool) -> std::result::Resul
         return Err(Outcome::Failed(format!("restart_running didn't answer with a list: {restarted}")));
     }
     // PHP's extensions, when PHP is one of the runtimes under test.
-    if labels.contains(&"php.ini") {
+    // The extension manager only handles LampRabit's Windows builds; elsewhere it has to
+    // say so rather than list nothing.
+    if labels.contains(&"php.ini") && !cfg!(windows) {
+        match crate::control::call(&endpoint, "php.extensions", json!({})).await {
+            Err(e) if e.to_string().contains("Windows") => notes.push("PHP extensions: Windows only, says why".into()),
+            other => return Err(Outcome::Failed(format!("php.extensions outside Windows should say it's Windows only: {other:?}"))),
+        }
+    } else if labels.contains(&"php.ini") {
         let ext = crate::control::call(&endpoint, "php.extensions", json!({})).await.map_err(fail)?;
         let count = ext["extensions"].as_array().map_or(0, Vec::len);
         if count == 0 {

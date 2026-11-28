@@ -92,6 +92,12 @@ pub struct PageSource {
     /// Labels for the versions found, newest first (nginx.org's Mainline, Stable).
     #[serde(default)]
     pub labels: Vec<String>,
+    /// `link` runs over the page's text instead of its links: SQLite lists its files with
+    /// their SHA3-256 in `PRODUCT,…` lines, Rust its version in a TOML file. Groups:
+    /// `version`, and optionally `link` (the file; with `assets`, only rows whose link has
+    /// this platform's file name count), `sha256`, `sha3`, `label`.
+    #[serde(default)]
+    pub text: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -301,7 +307,31 @@ pub fn from_pages(m: &Manifest, src: &Source, p: &PageSource, vars: &Vars, pages
     let mut found = Vec::new();
     for (variant, page_url, page) in pages {
         let mut here = Vec::new();
-        for link in hrefs(&page) {
+        if p.text {
+            for c in re.captures_iter(&page) {
+                let Some(version) = c.name("version").map(|v| v.as_str().to_string()) else { continue };
+                let group = |n: &str| c.name(n).map(|g| g.as_str().to_string());
+                let link = group("link").map(|l| absolute(&page_url, &l));
+                for name in candidates(asset, &version) {
+                    // A list of every platform's files: this platform's has its name.
+                    if let (Some(l), Some(_)) = (&link, asset)
+                        && !l.contains(&name) {
+                            continue;
+                        }
+                    let ctx = Ctx { version: Some(&version), variant: variant.map(|v| v.value.as_str()), asset: Some(&name), link: link.as_deref(), ..Ctx::default() };
+                    let url = match (&p.download, &link) {
+                        (Some(d), _) => https(&vars.fill(d, &ctx)?),
+                        (None, Some(l)) => https(l),
+                        (None, None) => return Err(Error::msg(format!("{}: source.page with text needs a link group or download", m.id))),
+                    };
+                    let label = variant.and_then(|v| v.label.clone()).or(group("label"));
+                    let mut f = finish(m, src, asset, vars, &ctx, url, group("sha256"), None, label)?;
+                    f.sha3_256 = group("sha3");
+                    here.push(f);
+                }
+            }
+        }
+        for link in hrefs(&page).filter(|_| !p.text) {
             let Some(c) = re.captures(link) else { continue };
             let Some(version) = c.name("version").map(|v| v.as_str().to_string()) else { continue };
             let captured = c.name("label").map(|l| l.as_str().to_string());
@@ -347,7 +377,7 @@ fn finish(m: &Manifest, src: &Source, asset: Option<&manifest::Asset>, vars: &Va
         .or(src.archive)
         .or_else(|| archive_of(&url))
         .ok_or_else(|| Error::msg(format!("{}: can't tell what kind of archive {url} is; give source.archive", m.id)))?;
-    Ok(Found { version: ctx.version.unwrap_or_default().to_string(), url, archive, sha256, sha512, md5: None, checksum_file, label })
+    Ok(Found { version: ctx.version.unwrap_or_default().to_string(), url, archive, sha256, sha512, md5: None, sha3_256: None, checksum_file, label })
 }
 
 /// The asset file names to try, in order (none: one candidate, `{asset}` empty).
@@ -729,7 +759,7 @@ mod tests {
             {"release_id": "12.2", "release_status": "Alpha", "release_support_type": "Short Term Support"}]});
         let file = |n: String| serde_json::json!({"file_name": n, "file_download_url": format!("http://downloads.mariadb.org/f/{n}"), "checksum": {"sha256sum": "ab12"}});
         let latest = |v: &str| {
-            let files = vec![file(format!("mariadb-{v}-winx64-debugsymbols.zip")), file(format!("mariadb-{v}-winx64.zip")), file(format!("mariadb-{v}-linux-systemd-x86_64.tar.gz"))];
+            let files = vec![file(format!("mariadb-plugin-tidesdb-{v}-5.2.1-linux-systemd-x86_64.tar.gz")), file(format!("mariadb-{v}-winx64-debugsymbols.zip")), file(format!("mariadb-{v}-winx64.zip")), file(format!("mariadb-{v}-linux-systemd-x86_64.tar.gz"))];
             let mut releases = serde_json::Map::new();
             releases.insert(v.to_string(), serde_json::json!({"release_id": v, "files": files}));
             serde_json::json!({ "releases": releases })
@@ -751,6 +781,28 @@ mod tests {
         assert_eq!(found[0].label.as_deref(), Some("Short Term Support"));
         assert!(found[1].url.starts_with("https://") && !found[1].url.contains("debug"), "{}", found[1].url);
         assert_eq!(found[1].sha256.as_deref(), Some("ab12"));
+        assert!(!found[1].url.contains("plugin"), "a plugin archive was picked: {}", found[1].url);
+    }
+
+    // SQLite publishes no ARM Linux tools.
+    #[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
+    #[test]
+    fn sqlite_tools_and_sha3_from_its_download_page() {
+        let (m, src) = source_of("sqlite", true);
+        let row = |file: &str, hash: char| format!("PRODUCT,3.54.1,2026/{file},6984432,{}\n", hash.to_string().repeat(64));
+        let page = ["sqlite-src-3540100.zip", "sqlite-dll-win-x64-3540100.zip", "sqlite-tools-linux-x64-3540100.zip", "sqlite-tools-osx-arm64-3540100.zip", "sqlite-tools-osx-x64-3540100.zip", "sqlite-tools-win-arm64-3540100.zip", "sqlite-tools-win-x64-3540100.zip"]
+            .iter()
+            .enumerate()
+            .map(|(i, f)| row(f, char::from(b'0' + i as u8)))
+            .collect::<String>();
+        let page = format!("<!-- Download product data for scripts to read\nPRODUCT,VERSION,RELATIVE-URL,SIZE-IN-BYTES,SHA3-HASH\n{page}-->");
+        let found = from_pages(m, src, src.page.as_ref().unwrap(), &Vars::new(m).unwrap(), vec![(None, "https://www.sqlite.org/download.html".into(), page)]).unwrap();
+        assert_eq!(found.len(), 1, "one file for this platform: {found:?}");
+        let f = &found[0];
+        assert_eq!(f.version, "3.54.1");
+        let want = src.asset().unwrap().file.clone();
+        assert!(f.url.starts_with("https://www.sqlite.org/2026/") && f.url.contains(&want) && !f.url.contains("dll"), "{}", f.url);
+        assert_eq!(f.sha3_256.as_deref().map(str::len), Some(64));
     }
 
     #[test]

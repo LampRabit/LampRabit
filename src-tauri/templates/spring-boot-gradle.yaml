@@ -35,6 +35,25 @@ steps:
         server.port=${PORT:8080}
         server.address=127.0.0.1
         server.forward-headers-strategy=framework
+  # Initializr's project answers nothing at /: its domain showed a 404 page.
+  - name: Adding a first page
+    write:
+      path: "src/main/java/{{vars.package|path}}/HelloController.java"
+      content: |
+        package {{vars.package}};
+
+        import java.util.Map;
+
+        import org.springframework.web.bind.annotation.GetMapping;
+        import org.springframework.web.bind.annotation.RestController;
+
+        @RestController
+        public class HelloController {
+            @GetMapping("/")
+            public Map<String, String> index() {
+                return Map.of("message", "Hello from {{project}}");
+            }
+        }
   - name: Downloading Gradle and the dependencies (first build)
     run: "{{gradlew}} --quiet build -x test"
   - id: git

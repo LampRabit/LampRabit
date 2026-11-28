@@ -851,8 +851,12 @@
         "local": false,
         "uiPort": null,
         "open": null,
-        "keywords": [],
-        "docs": null
+        "keywords": [
+          "sqlite3",
+          "database",
+          "file"
+        ],
+        "docs": "https://www.sqlite.org/cli.html"
       },
       {
         "id": "clickhouse",
@@ -1249,7 +1253,7 @@
         "id": "rust",
         "label": "Rust",
         "blurb": "Runs Rust code",
-        "source": "Rust stable through rustup, kept inside LampRabit's folder (not your ~/.cargo), with the GNU toolchain, which needs no Visual Studio",
+        "source": "Rust stable through rustup, kept inside LampRabit's folder (not your ~/.cargo). It uses the MSVC toolchain when Visual Studio's C++ Build Tools are installed; without them the GNU one, which can't build most web frameworks (axum, actix)",
         "unavailable": null,
         "needs": [],
         "suggests": [],
@@ -1257,8 +1261,12 @@
         "local": false,
         "uiPort": null,
         "open": null,
-        "keywords": [],
-        "docs": null
+        "keywords": [
+          "cargo",
+          "rustup",
+          "rustc"
+        ],
+        "docs": "https://doc.rust-lang.org/"
       },
       {
         "id": "maven",
@@ -1392,8 +1400,13 @@
         "local": false,
         "uiPort": null,
         "open": null,
-        "keywords": [],
-        "docs": null
+        "keywords": [
+          "python",
+          "miniforge",
+          "mamba",
+          "environment"
+        ],
+        "docs": "https://docs.conda.io/"
       },
       {
         "id": "karotx",

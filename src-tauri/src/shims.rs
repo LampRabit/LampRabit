@@ -142,13 +142,7 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
             }
         }
     }
-    // sqlite3, and ClickHouse's client pointed at LampRabit's server.
-    if let Some(v) = settings.versions.get("sqlite") {
-        let target = layout.bin("sqlite", v).join(exe("sqlite3"));
-        if target.exists() {
-            shim(&dir, "sqlite3", &[Case { folder: None, target, args: Vec::new(), env: Vec::new() }])?;
-        }
-    }
+    // ClickHouse's client pointed at LampRabit's server (sqlite3's comes from its manifest).
     if let Some(v) = settings.versions.get("clickhouse") {
         let target = layout.bin("clickhouse", v).join("usr").join("bin").join("clickhouse");
         if target.exists() {

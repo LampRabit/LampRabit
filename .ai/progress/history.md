@@ -4,6 +4,7 @@ One line per milestone, newest first. Details are in the session notes ([../sess
 
 | Date | What happened |
 |---|---|
+| 2026-11-28 | 0.7.0 readied on `dev-1.0`: version bumped, CHANGELOG written, issue #24 fixed, a code review's findings fixed, Windows smoke 50/50; not tagged or released (the user decides). |
 | 2026-11-21 | AI context moved into `.ai/` with an index; session prompts exported; new feature context (project model, UX principles, Features 1–17) filed into the backlog. |
 | 2026-11-15 | Phase 27 started on `dev-1.0`: service manifests, steps A, B1, B2 (commit `f18e816`). |
 | 2026-11-14 | 0.6.0 released as Latest: macOS supported, phases 23/25 (package managers, Dependencies tab), pre-release review fixes (lib.rs split into `cmd/`), docs rewritten. |

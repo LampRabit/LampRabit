@@ -24,11 +24,15 @@ Everything added, changed and fixed on the way to the next release, written for 
 - A **status strip** (services, projects, memory with each service's share) and **Needs attention**: what's wrong, with a one-click fix (free a port, start what a service needs, put NVM first in PATH).
 - **Three layouts for the services**: rows, big tiles (three to a row) or compact tiles (four to a row), from the button next to Profile.
 - **Running services stand out**: their icon and name turn green. Compact tiles show the status, port, live CPU and memory (or the version), Start/Stop with their labels, and a running service's name opens it.
+- **Tiles line up**: tiles in a row are the same height, with their buttons along the bottom. Running services have a green border and tint, selected ones a stronger border and ring, and services outside the stack profile you picked are faded more (back to full when you point at them).
 - **Menus stay solid**: a ⋮ menu is no longer faded by a dimmed card behind it, and its labels don't wrap.
 - **Stack profiles in one row**: pick a profile from a pill (its service count, a dot while it runs, ⋮ to edit or delete); the header's Start starts it.
 - Tick services to **save them as a profile**, or to **update the active profile**.
 
 ### Projects
+- **Home's project list does more from each row**, for every project (five show, the rest scroll), the most recently changed first: run or stop the dev server, open the site, and a ⋮ menu with Open in editor, Open folder, Share (each tunnel, or Copy public URL / Stop sharing while shared) and Git. The row shows its Git branch and uncommitted changes (●11), or its address, and whether it's shared.
+- **"Recent" follows your edits**: a project counts as changed when a file in it (or in its src, app, resources… folders) changes, or Git commits, stages or switches branch, not only when files are added or removed.
+- **KarotX in Quick shortcuts** on Home, first: it starts KarotX (and the web server) and opens it.
 - **Laravel's own dev server**: Start dev server runs `composer run dev` (serve, queue, logs and Vite together) or `php artisan serve`, on a port LampRabit picks. Its arrow lists the ready-made commands (and the Vite script) and links to the project's settings.
 - **New project, more choices**: Laravel's starter kits (React, Vue, Livewire) and Pest; Symfony as a web app or a bare skeleton; Django with Django REST framework; Flask with Flask-SQLAlchemy; Spring Boot's Initializr dependencies (JPA, security, actuator, database drivers…); a Spring Boot template with Gradle.
 - **Python projects** choose venv + pip, uv or conda; Laravel's frontend step uses the Node package manager you pick.
@@ -40,6 +44,7 @@ Everything added, changed and fixed on the way to the next release, written for 
 - **PostgreSQL extensions** on PostgreSQL's Services page: per database, switch pgcrypto, pg_trgm, citext, hstore, unaccent and the rest on or off, and update them when the server has a newer version.
 - **Templates from the CLI and AI assistants**: `lamprabit template show|example|from|save`, and the MCP tools `get_template`, `template_format`, `draft_template_from_project` and `save_template`, so you can ask your assistant to turn a project's setup into a LampRabit template.
 - **Cloudflare Tunnel on your own domain**, after signing in to Cloudflare from LampRabit.
+- **Several ngrok authtokens** (work, personal…), each under a name and kept in your system keychain, on Services → Ngrok and in Settings → Sharing. Share asks which one to use when there are several; adding one before ngrok is installed asks you to install it. Your existing token becomes "Default".
 
 ### Command line and MCP
 - `lamprabit files`, `restart`, `terminal [project]`, `project edit`, `php extensions`, `php enable|disable <extension>`.
@@ -67,3 +72,16 @@ Everything added, changed and fixed on the way to the next release, written for 
 - Other stacks on Windows: a port held by another stack's Windows service can be freed; LampRabit's commands can go first in the system PATH (XAMPP's PHP won).
 - Settings → Troubleshooting can exclude the LampRabit folder and Composer's cache from Windows Security scans, which stalled Composer.
 - Home and Settings no longer crash on a service added from a file.
+- **MariaDB on Linux** installed a plugin archive instead of the server ("archive does not contain bin/mariadbd", [#24](https://github.com/LampRabit/LampRabit/issues/24)): MariaDB now lists plugin files next to the server for 11.8, 12.3 and 13.1.
+- **Large downloads that broke off** ("error decoding response body") pick up where they stopped instead of failing, a few times, before saying to check the connection.
+- **Sharing a Python, Go, Rust or Java project** while its app was stopped showed a listing of its folder, source files included, to anyone with the link. These projects now show a "not running" page that reloads by itself until the app is back.
+- **Restarting a project's dev server** could move it to another port and switch its domain to the files in between.
+- New projects on a PostgreSQL-only setup failed with "Install MariaDB, MySQL or PostgreSQL first" (the default database wasn't installed): the project uses the database server you have.
+- **Spring Boot projects** didn't start where Windows doesn't run programs from the current folder ("mvnw.cmd is not recognized"), and answered `/` with a 404 page; new ones get a first page.
+- New Django projects accept forms sent through a shared link (Cloudflare and ngrok addresses are trusted for CSRF).
+- With "Manage hosts file" off, installing a web tool still asked for administrator rights.
+- MySQL on Intel Macs says it has no build any more (Oracle stopped publishing them) instead of failing on a missing checksum.
+
+## Rust on Windows
+- LampRabit's Rust uses the **MSVC toolchain when Visual Studio's C++ Build Tools are installed**, and moves an existing Rust to it. Without them it keeps the GNU toolchain, which can't build most Rust web frameworks (axum, actix); a project that fails that way says what to install.
+- SQLite, conda and Rust are defined by YAML like the other services (no visible change).

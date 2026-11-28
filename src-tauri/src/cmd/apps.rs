@@ -70,7 +70,22 @@ pub(crate) async fn prepare_app(app: &AppHandle, state: &AppState, name: &str) -
     let saved = settings.sites.get(name).and_then(|s| s.app.clone());
     let mut config = saved.clone().unwrap_or_else(|| apps::suggest(&dir, 0));
     let taken = settings.sites.iter().any(|(n, s)| n != name && s.app.as_ref().is_some_and(|a| a.port == config.port));
-    if config.port == 0 || taken || std::net::TcpListener::bind(("127.0.0.1", config.port)).is_err() {
+    // On a restart the process just stopped can hold the port for a moment; moving to
+    // another one would switch the domain (and a shared link) to the files and back. Only
+    // then: a port another program holds is left at once.
+    let free = |port: u16| std::net::TcpListener::bind(("127.0.0.1", port)).is_ok();
+    let mut available = config.port != 0 && !taken && free(config.port);
+    let ran_here = state.apps.status(name).await.since.is_some();
+    if config.port != 0 && !taken && !available && ran_here {
+        for _ in 0..15 {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            if free(config.port) {
+                available = true;
+                break;
+            }
+        }
+    }
+    if !available {
         config.port = apps::free_port(&settings);
     }
     if saved.as_ref() != Some(&config) {

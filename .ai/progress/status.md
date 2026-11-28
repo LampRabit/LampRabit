@@ -1,6 +1,6 @@
 # Current status
 
-Last updated 2026-11-27. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
+Last updated 2026-11-28. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
 
 ## Released
 
@@ -25,16 +25,21 @@ Plan: [../plans/active/phase-27-pluggable-services.md](../plans/active/phase-27-
 | E7c `kind: cli`/`tool`, `commands` (shims), `source.prefix`, `{{root}}`; Bun, Deno, uv, mongosh, Adminer moved to YAML | done 2026-11-26 |
 | E7d Composer, Java, Go, Maven, Gradle, Erlang, cloudflared, Compass, Mongotools, phpMyAdmin, phpRedisAdmin, phpPgAdmin in YAML (the user, 2026-11-26: "continue making the dependencies yamls and make them dynamic too") | done 2026-11-27; Java now offers LTS lines only |
 | E7e Git (MinGit, `.windows.1` tags) and Python (`json` over its GitHub release, `version_match`) in YAML | done 2026-11-27 |
-| E7 rest: PHP (windows.php.net + LampRabit builds), SQLite (SHA3 in a page), conda and Rust (installers), ngrok (no version list) still in Rust | open |
+| E7f SQLite (page `text: true` with SHA3), conda and Rust (installers through `install:` with `env`, `expect`, `remove`; `|backslash` filter) in YAML | done 2026-11-28; real installs checked by the smoke test on Windows |
+| E7 rest: PHP moves to YAML **after the 0.7.0 release**; ngrok **stays in Rust** (one unversioned URL, no checksum) | the user's choices, 2026-11-28 |
 | `scope: project`, connection adapters | **with** Firebase/PocketBase and service binding (the user, 2026-11-26: "start the other things one by one") |
 | Add/Remove a service in the running app (add, install, remove version, remove service) | done: the user tested it 2026-11-26, works; New Project's auto-install also tested and works |
-| macOS through CI (`workflow_dispatch` on `dev-1.0`) | CI passes on macOS, Windows and Linux at `36a5bf2` (2026-11-27); smoke test still running |
+| macOS through CI (`workflow_dispatch` on `dev-1.0`) | CI passes on macOS, Windows and Linux at `36a5bf2` (2026-11-27). Smoke run at `ab34fc8` failed (macOS hung on a hosts prompt, Linux 6 failures); fixed 2026-11-28, uncommitted, smoke to re-run ([session](../sessions/2026-11-28-smoke-tunnels-hydradb.md)) |
 
 ## In progress: phase 29, services for projects at create and clone
 
 Plan: [../plans/active/phase-29-service-binding.md](../plans/active/phase-29-service-binding.md). Step 1 built 2026-11-27 (manifest `binding:`, New Project's Services section, Connect on the Overview, S3 buckets); next: try it in the app, then disconnect and more framework adapters.
 
-## Next release: 0.8 (not yet)
+## Next release: 0.7.0 (bumped and committed, not released)
+
+Version 0.7.0 in package.json, tauri.conf.json, Cargo.toml and the lock files; `CHANGELOG.md` has its section (from `docs/since-0.6.md`, which starts over once 0.7.0 ships). Releasing is tagging `v0.7.0` per RELEASING.md, when the user says so. The user, 2026-11-28: the next release from `dev-1.0` is **0.7.0** ("we need to release a build … before another new build"), so people get a stable build; finish phase 27's leftovers and leave no known bug, but **don't release until the user says so**. Then PHP to YAML.
+
+## Earlier plan: 0.8
 
 The user, 2026-11-24: 0.8 ships from `dev-1.0` with a lot more features, **only once they're all built and tested**. Commits carry no AI attribution.
 

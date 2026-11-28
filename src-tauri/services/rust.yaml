@@ -1,0 +1,66 @@
+schema: 1
+id: rust
+kind: cli
+name: Rust
+category: languages
+blurb: Runs Rust code
+origin:
+  - { value: "Rust stable through rustup, kept inside LampRabit's folder (not your ~/.cargo). It uses the MSVC toolchain when Visual Studio's C++ Build Tools are installed; without them the GNU one, which can't build most web frameworks (axum, actix)", on: [windows] }
+  - { value: "Rust stable through rustup, kept inside LampRabit's folder (not your ~/.cargo)" }
+homepage: https://www.rust-lang.org
+license: MIT OR Apache-2.0
+docs: https://doc.rust-lang.org/
+keywords: [cargo, rustup, rustc]
+
+# The stable version from Rust's release channel, installed by rustup-init (with its
+# published SHA-256). rustup-init is the host's normal build (MSVC on Windows); the
+# toolchain it installs is `var.host`.
+source:
+  - on: [windows]
+    page: &channel
+      url: https://static.rust-lang.org/dist/channel-rust-stable.toml
+      text: true
+      link: '\[pkg\.rust\]\s*version = "(?P<version>[0-9.]+) '
+      download: "https://static.rust-lang.org/rustup/dist/{asset}"
+    assets:
+      windows-x64: { file: x86_64-pc-windows-msvc/rustup-init.exe, archive: file }
+      windows-arm64: { file: aarch64-pc-windows-msvc/rustup-init.exe, archive: file }
+    checksum: { sha256: "{url}.sha256" }
+    label: Stable
+    save_as: rustup-init.exe
+  - page: *channel
+    assets:
+      linux-x64: { file: x86_64-unknown-linux-gnu/rustup-init, archive: file }
+      linux-arm64: { file: aarch64-unknown-linux-gnu/rustup-init, archive: file }
+      macos-x64: { file: x86_64-apple-darwin/rustup-init, archive: file }
+      macos-arm64: { file: aarch64-apple-darwin/rustup-init, archive: file }
+    checksum: { sha256: "{url}.sha256" }
+    label: Stable
+    save_as: rustup-init
+# Written once rustup-init worked, so a half-finished install doesn't count.
+binary: installed.txt
+
+vars:
+  # On Windows the MSVC toolchain when Visual Studio's C++ Build Tools are installed; the
+  # GNU one otherwise, which needs no Visual Studio but can't link Windows' APIs the way most
+  # web frameworks need (axum, actix: "error calling dlltool"). The user's choice, 2026-11-28.
+  host:
+    - { value: x86_64-pc-windows-msvc, on: [windows-x64], if: msvc }
+    - { value: aarch64-pc-windows-msvc, on: [windows-arm64], if: msvc }
+    - { value: x86_64-pc-windows-gnu, on: [windows-x64] }
+    - { value: aarch64-pc-windows-gnullvm, on: [windows-arm64] }
+    - { value: x86_64-unknown-linux-gnu, on: [linux-x64] }
+    - { value: aarch64-unknown-linux-gnu, on: [linux-arm64] }
+    - { value: x86_64-apple-darwin, on: [macos-x64] }
+    - { value: aarch64-apple-darwin, on: [macos-arm64] }
+
+install:
+  clean: ["{{home}}/rustup", "{{home}}/cargo"]
+  run:
+    # Without touching PATH or the user's own ~/.cargo and ~/.rustup (runtimes::rust_env
+    # gives the same folders to the shims).
+    - program: "{{home}}/rustup-init{{exe}}"
+      args: [-y, --no-modify-path, --profile, minimal, --default-toolchain, "{{version}}", --default-host, "{{var.host}}"]
+      env: { RUSTUP_HOME: "{{home}}/rustup", CARGO_HOME: "{{home}}/cargo" }
+  expect: ["{{home}}/cargo/bin/cargo{{exe}}"]
+  remove: ["{{home}}/rustup-init{{exe}}"]

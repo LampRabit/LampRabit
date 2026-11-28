@@ -22,7 +22,9 @@ source:
       then: { url: "https://downloads.mariadb.org/rest-api/mariadb/{item.release_id}/latest/", items: "releases.*" }
       version: release_id
       files: files
-      file: { file_name: "{var.file}" }
+      # The whole name: plugin archives (mariadb-plugin-*-linux-systemd-x86_64.tar.gz) are
+      # listed next to the server since 11.8.10, and ended in the same suffix.
+      file: { file_name: "mariadb-{version}-{var.file}" }
       download: "{file.file_download_url}"
       sha256: "{file.checksum.sha256sum}"
       label: { from: parent.release_support_type, map: { Long Term Support: LTS } }
@@ -83,8 +85,8 @@ files:
 vars:
   # The download for this platform (source.json above).
   file:
-    - { value: "*winx64.zip", on: [windows] }
-    - { value: "*linux-systemd-x86_64.tar.gz", on: [linux-x64] }
+    - { value: winx64.zip, on: [windows] }
+    - { value: linux-systemd-x86_64.tar.gz, on: [linux-x64] }
   # Both loopback addresses where the server takes a list (10.11+); never all interfaces,
   # root has no password.
   bind:

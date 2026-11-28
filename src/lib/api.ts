@@ -89,6 +89,15 @@ export interface ExtInfo {
 
 export type TunnelProvider = "ngrok" | "cloudflare" | "cloudflare-domain";
 
+/** A saved ngrok authtoken: its name and last four characters, never the token. */
+export interface NgrokToken {
+  id: string;
+  label: string;
+  last4: string;
+  /** Shares use it unless another is picked. */
+  default: boolean;
+}
+
 export interface Tunnel {
   id: string;
   provider: TunnelProvider;
@@ -987,6 +996,9 @@ export interface Settings {
   catchDumps: boolean;
   /** The user's domain on Cloudflare for sharing at <project>.<domain>; empty when unset. */
   cloudflareDomain?: string;
+  /** Saved ngrok tokens (names only) and the default's id: managed through their own commands. */
+  ngrokTokens?: { id: string; label: string; last4: string }[];
+  ngrokDefault?: string | null;
   /** LampRabit runs its MCP server over HTTP (ports.mcp). */
   mcpServer: boolean;
   /** Log files over logMaxMb are rotated, logKeep old copies kept, the folder under logTotalMb. */
@@ -1210,11 +1222,17 @@ export const api = {
   templateFromProject: (name: string) => invoke<string>("template_from_project", { name }),
   /** Checks and saves a template; returns its id. */
   saveTemplate: (yaml: string, replace: boolean) => invoke<string>("save_template", { yaml, replace }),
-  tunnelStart: (provider: TunnelProvider, site: string | null, port: number | null) =>
-    invoke<Tunnel>("tunnel_start", { provider, site, port }),
+  /** `ngrokToken`: a saved token's id; null uses the default one. */
+  tunnelStart: (provider: TunnelProvider, site: string | null, port: number | null, ngrokToken: string | null = null) =>
+    invoke<Tunnel>("tunnel_start", { provider, site, port, ngrokToken }),
   tunnelStop: (id: string) => invoke<void>("tunnel_stop", { id }),
   tunnelList: () => invoke<Tunnel[]>("tunnel_list"),
-  ngrokTokenSaved: () => invoke<boolean>("ngrok_token_saved"),
+  /** Saved ngrok authtokens (names only; the tokens stay in the system keychain). */
+  ngrokTokens: () => invoke<NgrokToken[]>("ngrok_tokens"),
+  /** Fails when Ngrok isn't installed, the name is taken, or it doesn't look like a token. */
+  addNgrokToken: (label: string, token: string) => invoke<void>("add_ngrok_token", { label, token }),
+  removeNgrokToken: (id: string) => invoke<void>("remove_ngrok_token", { id }),
+  setDefaultNgrokToken: (id: string) => invoke<void>("set_default_ngrok_token", { id }),
   cloudflareConnected: () => invoke<boolean>("cloudflare_connected"),
   /** Opens the browser to sign in to Cloudflare; resolves once that's finished. */
   cloudflareLogin: () => invoke<void>("cloudflare_login"),
@@ -1234,7 +1252,6 @@ export const api = {
   openInEditor: (dir: string) => invoke<void>("open_in_editor", { dir }),
   vcRuntimeStatus: () => invoke<{ applicable: boolean; installed: boolean; version: string | null }>("vc_runtime_status"),
   vcRuntimeInstall: () => invoke<void>("vc_runtime_install"),
-  setNgrokToken: (token: string | null) => invoke<void>("set_ngrok_token", { token }),
   /** Resolves to a note when browsers couldn't be covered (Linux without certutil). */
   trustCa: () => invoke<string | null>("trust_ca"),
   listDatabases: (engine: DbEngine) => invoke<string[]>("list_databases", { engine }),

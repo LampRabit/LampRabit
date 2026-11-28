@@ -145,18 +145,7 @@ fn info(runtime: Runtime) -> RuntimeInfo {
     let unix = |windows: &'static str, other: &'static str| if win { windows } else { other };
     let (label, blurb, source, unavailable): (&str, &str, &str, Option<&str>) = match runtime {
         Runtime::Php => ("PHP", "Runs your code", unix("Thread-safe builds from windows.php.net", "LampRabit's static builds with common extensions built in, Redis and Memcached clients included"), None),
-        Runtime::Sqlite => ("SQLite", "File databases", "The sqlite3 shell from sqlite.org (SHA3 checked). PHP has SQLite built in, so projects don't need this to use it; backups use it to copy safely", None),
-        Runtime::Rust => (
-            "Rust",
-            "Runs Rust code",
-            unix(
-                "Rust stable through rustup, kept inside LampRabit's folder (not your ~/.cargo), with the GNU toolchain, which needs no Visual Studio",
-                "Rust stable through rustup, kept inside LampRabit's folder (not your ~/.cargo)",
-            ),
-            None,
-        ),
         Runtime::Ngrok => ("Ngrok", "Public tunnels", "Share sites on a public URL (free account needed)", None),
-        Runtime::Conda => ("conda", "Python environments", "Miniforge, conda-forge's installer (checksum checked), installed into LampRabit's folder without changing PATH or your shell; conda and mamba work in LampRabit's terminal", None),
         // Services: from their manifest, above.
         _ => (runtime.id(), "", "", None),
     };

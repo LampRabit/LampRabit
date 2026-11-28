@@ -5,10 +5,14 @@ use crate::*;
 /// Creates a project in www/ from a template and returns its URL. Progress is streamed as
 /// `project-progress` events; a failed project is removed so it can be retried.
 #[tauri::command]
-pub(crate) async fn create_project(app: AppHandle, state: State<'_, AppState>, request: projects::NewProject) -> Result<CreatedProject> {
-    let (_, layout) = state.snapshot().await;
+pub(crate) async fn create_project(app: AppHandle, state: State<'_, AppState>, mut request: projects::NewProject) -> Result<CreatedProject> {
+    let (settings, layout) = state.snapshot().await;
     projects::validate(&request, &layout)?;
     let (template, source) = templates::find(&layout, &request.template)?;
+    // Decided once, so every step (start, create, .env) uses the same server.
+    if request.database.is_some() && request.engine.is_none() {
+        request.engine = projects::pick_engine(&settings, &template.engines);
+    }
     let name = request.name.trim().to_string();
     state
         .update_settings(|s| {
@@ -28,7 +32,10 @@ pub(crate) async fn create_project(app: AppHandle, state: State<'_, AppState>, r
         let creates_database = template.steps.iter().any(|s| matches!(s.action, templates::Action::CreateDatabase(_)));
         if request.database.is_some() && creates_database {
             use templates::DbEngine;
-            let engine = projects::engine(&settings, &request).ok_or_else(|| Error::msg("Install MariaDB, MySQL or PostgreSQL first (Services)."))?;
+            let engine = projects::engine(&settings, &request).ok_or_else(|| {
+                let names: Vec<&str> = template.engines.iter().map(|e| e.label()).collect();
+                Error::msg(format!("{} projects need {} for their database: install one in Services.", template.name, names.join(" or ")))
+            })?;
             if !template.engines.contains(&engine) {
                 let supported: Vec<&str> = template.engines.iter().map(|e| e.label()).collect();
                 return Err(Error::msg(format!("{} projects can use {}, not {}.", template.name, supported.join(" or "), engine.label())));

@@ -31,6 +31,7 @@ import { installAppUpdate, useAppUpdate } from "../lib/updates";
 import { getVersion } from "@tauri-apps/api/app";
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
 import { tileFor } from "../components/runtimes";
+import NgrokTokens from "../components/NgrokTokens";
 import UninstallDialog from "../components/UninstallDialog";
 import McpSettings from "../components/McpSettings";
 import MoveEnvironmentDialog from "../components/MoveEnvironmentDialog";
@@ -834,48 +835,12 @@ function PortState({ port, saved, status, hint }: { port: number; saved?: number
   );
 }
 
-/** Ngrok's authtoken lives in the system keychain, never in LampRabit's files. */
+/** Ngrok's authtokens live in the system keychain, never in LampRabit's files. */
 function SharingSection() {
-  const queryClient = useQueryClient();
-  const notify = useAppStore((s) => s.notify);
-  const saved = useQuery({ queryKey: ["ngrok-token"], queryFn: api.ngrokTokenSaved });
-  const [token, setToken] = useState("");
-  const save = useMutation({
-    mutationFn: (t: string | null) => api.setNgrokToken(t),
-    onSuccess: (_, t) => {
-      setToken("");
-      queryClient.invalidateQueries({ queryKey: ["ngrok-token"] });
-      notify("info", t ? "Ngrok authtoken saved to your system keychain" : "Ngrok authtoken removed");
-    },
-    onError: notifyError,
-  });
-
   return (
     <Section id="sharing" title="Sharing" subtitle="Put a project on a public URL to test webhooks or show a client. Share from a project's card on the Sites page.">
-      <Row
-        label="Ngrok authtoken"
-        hint={`${saved.data ? "A token is saved in your system keychain. " : ""}Ngrok needs a free account: dashboard.ngrok.com → Your Authtoken. The free plan gives one random URL at a time.`}
-        wide
-      >
-        <div className="flex gap-2">
-          <input
-            type="password"
-            className={inputClass}
-            placeholder={saved.data ? "Saved. Paste a new one to replace it" : "Paste your token"}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            autoComplete="off"
-            aria-label="Ngrok authtoken"
-          />
-          <Button variant="primary" className="h-auto" onClick={() => save.mutate(token)} disabled={!token.trim() || save.isPending}>
-            Save
-          </Button>
-          {saved.data && (
-            <Button className="h-auto" onClick={() => save.mutate(null)} disabled={save.isPending}>
-              Remove
-            </Button>
-          )}
-        </div>
+      <Row label="Ngrok authtokens" hint="Ngrok needs a free account. Save one token or several (work, personal); a share uses the default unless you pick another. Also on Services → Ngrok." wide>
+        <NgrokTokens />
       </Row>
       <Row label="Cloudflare quick tunnels" hint="No account or token: install Cloudflare Tunnel from Services. Each share gets a random trycloudflare.com address until you stop it." />
       <CloudflareDomainRows />

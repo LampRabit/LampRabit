@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, FilePlus2, FolderOpen, Hexagon, Search, X, Play, Puzzle, RefreshCw, RotateCw, Share2, Square, Trash2 } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import AddServiceDialog from "../components/AddServiceDialog";
+import NgrokTokens from "../components/NgrokTokens";
 import ConfigFiles from "../components/ConfigFiles";
 import ExtensionsDialog from "../components/ExtensionsDialog";
 import { openPath } from "@tauri-apps/plugin-opener";
@@ -273,6 +274,7 @@ export default function Services() {
           {runtime && services.data?.some((s) => s.kind === runtime) && <ConfigFiles key={`config-${runtime}`} kind={runtime} docs={infoFor(catalog.data, runtime)?.docs ?? null} />}
           {/* SQLite databases are project files: they can be backed up without the shell installed. */}
           {runtime === "postgres" && find("postgres")?.active && <PgExtensionsPanel />}
+          {runtime === "ngrok" && <NgrokTokens key="ngrok-tokens" onServicesPage />}
           {backup && (backup === "sqlite" || find(backup)?.active) && <BackupsPanel key={`backups-${backup}`} engine={backup} />}
           {selected === "tunnels" && <p className="mt-3 text-xs text-muted">Share a project from Sites or use this panel to share any local port.</p>}
           {runtime && infoFor(catalog.data, runtime)?.local && (

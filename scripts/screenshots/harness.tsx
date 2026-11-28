@@ -248,7 +248,7 @@ const answers: Record<string, unknown> = {
   log_history: { lines: logLines, cursor: 0 },
   list_dumps: [],
   tunnel_list: [],
-  ngrok_token_saved: false,
+  ngrok_tokens: [],
   vc_runtime_status: { applicable: false, installed: true, version: null },
   first_run: q.get("firstRun") === "1",
   // Every component downloads, except the ones installed already.
@@ -337,6 +337,8 @@ localStorage.clear();
 if (q.get("all")) localStorage.setItem("services-scope", "all");
 if (q.get("nav")) localStorage.setItem("navPosition", q.get("nav")!);
 if (q.get("layout")) localStorage.setItem("home-services-layout", q.get("layout")!);
+// A stack profile already picked: services outside it are faded on Home.
+if (q.get("active")) localStorage.setItem("activeProfile", q.get("active")!);
 
 const { useAppStore } = await import("../../src/lib/store");
 const page = q.get("page");

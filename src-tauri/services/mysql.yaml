@@ -4,6 +4,9 @@ name: MySQL
 category: databases
 blurb: Stores your data
 origin: Official MySQL releases; runs next to MariaDB on its own port
+# Oracle's CDN has no Intel macOS archive of any current line (8.4.13, 9.7, 26.10; checked
+# 2026-11-28): MariaDB, built by LampRabit, covers those Macs.
+unavailable: { value: "MySQL no longer publishes builds for Intel Macs; use MariaDB, which works the same for your apps.", on: [macos-x64] }
 homepage: https://www.mysql.com
 license: GPL-2.0
 # docker-library's list of current MySQL lines; the archives are on Oracle's CDN, which
@@ -22,7 +25,6 @@ source:
     linux-x64: { file: linux-glibc2.28-x86_64-minimal.tar.xz, archive: tarxz }
     linux-arm64: { file: linux-glibc2.28-aarch64-minimal.tar.xz, archive: tarxz }
     macos-arm64: { file: macos26-arm64.tar.gz, archive: targz, fallbacks: [macos15-arm64.tar.gz, macos14-arm64.tar.gz] }
-    macos-x64: { file: macos26-x86_64.tar.gz, archive: targz, fallbacks: [macos15-x86_64.tar.gz, macos14-x86_64.tar.gz] }
   checksum: { md5: "{url}.md5" }
 binary: "bin/mysqld{{exe}}"
 suggests: [karotx, phpmyadmin, adminer]

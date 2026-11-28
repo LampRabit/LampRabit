@@ -260,11 +260,6 @@ impl Runtime {
             Self::Php if cfg!(windows) => PathBuf::from(exe("php")),
             Self::Php => PathBuf::from("php-fpm"),
             Self::Ngrok => PathBuf::from(exe("ngrok")),
-            Self::Sqlite => PathBuf::from(exe("sqlite3")),
-            // Written last by `setup_rust`, so a half-finished install doesn't count.
-            Self::Rust => PathBuf::from("installed.txt"),
-            // Written last by `setup_conda`, so a half-finished install doesn't count.
-            Self::Conda => PathBuf::from("installed.txt"),
             // Services: from their manifest, above.
             _ => PathBuf::new(),
         }
@@ -315,6 +310,9 @@ pub fn client() -> reqwest::Client {
 fn unsupported(what: &str) -> Error {
     Error::msg(format!("{what} downloads are not available for this OS yet"))
 }
+
+/// How many times a download that broke off is picked up again before it fails.
+const MAX_RESUMES: u64 = 4;
 
 fn http(e: reqwest::Error) -> Error {
     Error::msg(format!("network error: {e}"))
@@ -373,9 +371,6 @@ async fn fetch_available(client: &reqwest::Client, runtime: Runtime) -> Result<V
         _ if crate::manifest::get(runtime.id()).is_some() => manifest_releases(client, runtime).await?,
         Runtime::Php => php_releases(client).await?,
         Runtime::Ngrok => ngrok_releases(),
-        Runtime::Sqlite => sqlite_releases(client).await?,
-        Runtime::Rust => rust_releases(client).await?,
-        Runtime::Conda => conda_releases(client).await?,
         _ => return Err(unsupported(runtime.id())),
     };
     releases.sort_by_key(|r| std::cmp::Reverse(version_key(&r.version)));
@@ -508,65 +503,6 @@ async fn get_json(client: &reqwest::Client, url: &str) -> Result<Value> {
         .map_err(http)
 }
 
-
-/// Runs a setup command, failing with the last line it printed to stderr.
-async fn run_quiet(program: &Path, args: &[String], cwd: &Path) -> Result<()> {
-    run_quiet_env(program, args, cwd, &[]).await
-}
-
-/// The sqlite3 shell from sqlite.org's download page, whose comment block lists every file
-/// with its SHA3-256.
-async fn sqlite_releases(client: &reqwest::Client) -> Result<Vec<Release>> {
-    let platform = match (std::env::consts::OS, cfg!(target_arch = "aarch64")) {
-        ("windows", false) => "win-x64",
-        ("windows", true) => "win-arm64",
-        ("linux", false) => "linux-x64",
-        ("macos", false) => "osx-x64",
-        ("macos", true) => "osx-arm64",
-        _ => return Err(unsupported("SQLite")),
-    };
-    let page = client.get("https://www.sqlite.org/download.html").send().await.and_then(|r| r.error_for_status()).map_err(http)?.text().await.map_err(http)?;
-    // PRODUCT,3.54.1,2026/sqlite-tools-win-x64-3540100.zip,6984432,<sha3>
-    let row = page
-        .lines()
-        .filter_map(|l| l.strip_prefix("PRODUCT,"))
-        .map(|l| l.split(',').collect::<Vec<_>>())
-        .find(|f| f.len() == 4 && f[1].contains(&format!("sqlite-tools-{platform}-")))
-        .ok_or_else(|| unsupported("SQLite"))?;
-    Ok(vec![Release {
-        runtime: Runtime::Sqlite,
-        version: row[0].to_string(),
-        url: format!("https://www.sqlite.org/{}", row[1]),
-        sha256: None,
-        sha512: None,
-        md5: None,
-        sha3_256: Some(row[3].trim().to_string()),
-        archive: Archive::Zip,
-        label: None,
-    }])
-}
-
-/// Like `github_latest`, but the newest of the recent releases that has the file: a release
-/// sometimes ships without one platform's build (Meilisearch 1.56.2 had no Apple silicon file).
-async fn github_newest_with(client: &reqwest::Client, runtime: Runtime, repo: &str, archive: Archive, name: &str) -> Result<Vec<Release>> {
-    let list = get_json(client, &format!("https://api.github.com/repos/{repo}/releases?per_page=10")).await?;
-    for release in list.as_array().into_iter().flatten().filter(|r| r["prerelease"] == false && r["draft"] == false) {
-        let Some(asset) = release["assets"].as_array().into_iter().flatten().find(|a| a["name"] == name) else { continue };
-        return Ok(vec![Release {
-            runtime,
-            version: release["tag_name"].as_str().unwrap_or_default().trim_start_matches('v').to_string(),
-            url: asset["browser_download_url"].as_str().unwrap_or_default().to_string(),
-            sha256: asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_string),
-            sha512: None,
-            md5: None,
-            sha3_256: None,
-            archive,
-            label: None,
-        }]);
-    }
-    Err(Error::msg(format!("No recent {repo} release has a download for this platform ({name}).")))
-}
-
 /// A service's releases from its manifest's source for this platform (GitHub releases or
 /// tags, npm, LampRabit's own builds), with published checksum files fetched. A release
 /// whose checksum can't be had is left out: nothing is installed unchecked.
@@ -605,7 +541,7 @@ async fn manifest_releases(client: &reqwest::Client, runtime: Runtime) -> Result
                 manifest::Hash::Md5 => md5 = Some(hash),
             }
         }
-        out.push(Release { runtime, version: found.version, url: found.url, sha256, sha512, md5, sha3_256: None, archive: found.archive, label: found.label });
+        out.push(Release { runtime, version: found.version, url: found.url, sha256, sha512, md5, sha3_256: found.sha3_256, archive: found.archive, label: found.label });
     }
     match (out.is_empty(), missing) {
         (true, Some(file)) => Err(Error::msg(format!("Couldn't get {}'s published checksum ({file}), so LampRabit won't install it. Try again later.", m.name))),
@@ -620,51 +556,6 @@ async fn published_hash(client: &reqwest::Client, url: &str, kind: crate::manife
     crate::sources::find_hash(&r.text().await.ok()?, kind)
 }
 
-/// The host rustup installs for: on Windows the GNU toolchain, which links with its own
-/// MinGW tools instead of needing Visual Studio's C++ Build Tools.
-fn rust_host() -> Option<&'static str> {
-    Some(match (std::env::consts::OS, cfg!(target_arch = "aarch64")) {
-        ("windows", false) => "x86_64-pc-windows-gnu",
-        ("windows", true) => "aarch64-pc-windows-gnullvm",
-        ("linux", false) => "x86_64-unknown-linux-gnu",
-        ("linux", true) => "aarch64-unknown-linux-gnu",
-        ("macos", false) => "x86_64-apple-darwin",
-        ("macos", true) => "aarch64-apple-darwin",
-        _ => return None,
-    })
-}
-
-/// Rust stable, installed by rustup-init (downloaded with its published SHA-256).
-async fn rust_releases(client: &reqwest::Client) -> Result<Vec<Release>> {
-    // rustup-init itself is the host's normal build; on Windows that's the MSVC one.
-    let init_target = match (std::env::consts::OS, cfg!(target_arch = "aarch64")) {
-        ("windows", false) => "x86_64-pc-windows-msvc",
-        ("windows", true) => "aarch64-pc-windows-msvc",
-        _ => rust_host().ok_or_else(|| unsupported("Rust"))?,
-    };
-    let channel = client
-        .get("https://static.rust-lang.org/dist/channel-rust-stable.toml")
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(http)?
-        .text()
-        .await
-        .map_err(http)?;
-    // [pkg.rust]
-    // version = "1.99.1 (58cf8f9c3 2026-10-13)"
-    let version = channel
-        .split("[pkg.rust]")
-        .nth(1)
-        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("version = \"")))
-        .and_then(|v| v.split_whitespace().next())
-        .ok_or_else(|| Error::msg("Couldn't read Rust's stable version"))?
-        .to_string();
-    let url = format!("https://static.rust-lang.org/rustup/dist/{init_target}/rustup-init{}", if cfg!(windows) { ".exe" } else { "" });
-    let sha256 = published_hash(client, &format!("{url}.sha256"), crate::manifest::Hash::Sha256).await;
-    Ok(vec![Release { runtime: Runtime::Rust, version, url, sha256, sha512: None, md5: None, sha3_256: None, archive: Archive::File, label: Some("Stable".into()) }])
-}
-
 /// RUSTUP_HOME and CARGO_HOME for a LampRabit Rust: inside its own folder.
 pub fn rust_env(layout: &Layout, version: &str) -> Vec<(String, String)> {
     let home = layout.bin("rust", version);
@@ -674,40 +565,63 @@ pub fn rust_env(layout: &Layout, version: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// Runs the downloaded rustup-init for the given toolchain, without touching PATH or the
-/// user's own ~/.cargo and ~/.rustup. Leaves nothing behind when it fails.
-pub async fn setup_rust(layout: &Layout, version: &str) -> Result<()> {
-    let home = layout.bin("rust", version);
-    let result = async {
-        let init = home.join(exe("rustup-init"));
-        std::fs::rename(home.join("installed.txt"), &init)?;
-        let mut args: Vec<String> = ["-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", version].iter().map(|s| s.to_string()).collect();
-        if let Some(host) = rust_host() {
-            args.extend(["--default-host".to_string(), host.to_string()]);
-        }
-        run_quiet_env(&init, &args, &home, &rust_env(layout, version)).await?;
-        let _ = std::fs::remove_file(&init);
-        std::fs::write(home.join("installed.txt"), format!("Rust {version}\n"))?;
-        Ok::<_, Error>(())
+/// Whether Visual Studio's C++ Build Tools (the MSVC linker) are installed, by asking
+/// vswhere, which every Visual Studio installer puts in a fixed place. Rust's MSVC toolchain
+/// needs them; without them LampRabit's Rust falls back to the GNU toolchain, which can't link
+/// Windows' APIs the way most web frameworks need (the user's choice, 2026-11-28).
+pub fn msvc_build_tools() -> bool {
+    if !cfg!(windows) {
+        return false;
     }
-    .await;
-    if let Err(e) = result {
-        let _ = std::fs::remove_dir_all(&home);
-        return Err(Error::msg(format!("Installing Rust failed: {e}")));
+    let Some(base) = std::env::var_os("ProgramFiles(x86)") else { return false };
+    let vswhere = PathBuf::from(base).join("Microsoft Visual Studio").join("Installer").join("vswhere.exe");
+    if !vswhere.exists() {
+        return false;
     }
-    Ok(())
+    // The compiler for this machine's architecture: an ARM PC's Rust needs the ARM64 tools.
+    let component = if cfg!(target_arch = "aarch64") { "Microsoft.VisualStudio.Component.VC.Tools.ARM64" } else { "Microsoft.VisualStudio.Component.VC.Tools.x86.x64" };
+    let mut cmd = std::process::Command::new(vswhere);
+    cmd.args(["-latest", "-products", "*", "-requires", component, "-property", "installationPath"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(crate::procgroup::CREATE_NO_WINDOW);
+    }
+    cmd.output().is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
 }
 
-async fn run_quiet_env(program: &Path, args: &[String], cwd: &Path, env: &[(String, String)]) -> Result<()> {
-    let mut cmd = tokio::process::Command::new(program);
-    cmd.args(args).current_dir(cwd).stdin(std::process::Stdio::null()).envs(env.iter().map(|(k, v)| (k, v)));
-    crate::procgroup::prepare(&mut cmd);
-    let out = cmd.output().await?;
-    if out.status.success() {
-        return Ok(());
+/// What to tell someone whose Rust project failed to link Windows' APIs with the GNU
+/// toolchain ("error calling dlltool"): the fix is the Build Tools, then Rust again.
+pub const RUST_GNU_HINT: &str = "This project needs Visual Studio's C++ Build Tools to link on Windows (LampRabit's Rust uses the GNU toolchain without them, which can't link Windows' APIs the way most web frameworks need). Install them from https://visualstudio.microsoft.com/visual-cpp-build-tools/ (\"Desktop development with C++\"), then restart LampRabit: its Rust switches to the MSVC toolchain.";
+
+/// Windows: switches an installed Rust to the MSVC toolchain once the Build Tools are there
+/// (a Rust installed without them, or by 0.6.0, has the GNU one). Returns whether it did.
+pub async fn rust_to_msvc(layout: &Layout, version: &str) -> Result<bool> {
+    if !cfg!(windows) || !msvc_build_tools() {
+        return Ok(false);
     }
-    let last = crate::error::last_line(&out.stderr).unwrap_or_default();
-    Err(Error::msg(format!("{} failed: {last}", program.display())))
+    let home = layout.bin("rust", version);
+    let host = if cfg!(target_arch = "aarch64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" };
+    let toolchain = format!("{version}-{host}");
+    let rustup = home.join("cargo").join("bin").join(exe("rustup"));
+    let run = |args: Vec<String>| {
+        let mut cmd = tokio::process::Command::new(&rustup);
+        cmd.args(args).current_dir(&home).envs(rust_env(layout, version)).stdin(std::process::Stdio::null());
+        crate::procgroup::prepare(&mut cmd);
+        cmd.output()
+    };
+    // Already: `rustup default` names the toolchain in use.
+    let current = run(vec!["default".into()]).await?;
+    if String::from_utf8_lossy(&current.stdout).contains(host) {
+        return Ok(false);
+    }
+    for args in [vec!["toolchain".into(), "install".into(), toolchain.clone(), "--profile".into(), "minimal".into()], vec!["default".into(), toolchain.clone()], vec!["set".into(), "default-host".into(), host.into()]] {
+        let out = run(args).await?;
+        if !out.status.success() {
+            return Err(Error::msg(format!("rustup couldn't switch to {toolchain}: {}", crate::error::last_line(&out.stderr).unwrap_or_default())));
+        }
+    }
+    Ok(true)
 }
 
 /// NVM's Node for n8n: its default version, which must meet n8n's minimum major.
@@ -727,59 +641,9 @@ pub fn uv_env(layout: &Layout) -> Vec<(String, String)> {
     vec![("UV_PYTHON_INSTALL_DIR".into(), layout.root().join("bin").join("uv-python").to_string_lossy().into_owned())]
 }
 
-/// Miniforge, conda-forge's conda installer, from its GitHub releases. The installer is
-/// saved as the marker and `setup_conda` runs it.
-async fn conda_releases(client: &reqwest::Client) -> Result<Vec<Release>> {
-    let name = match (std::env::consts::OS, cfg!(target_arch = "aarch64")) {
-        ("windows", _) => "Miniforge3-Windows-x86_64.exe",
-        ("linux", false) => "Miniforge3-Linux-x86_64.sh",
-        ("linux", true) => "Miniforge3-Linux-aarch64.sh",
-        ("macos", false) => "Miniforge3-MacOSX-x86_64.sh",
-        ("macos", true) => "Miniforge3-MacOSX-arm64.sh",
-        _ => return Err(unsupported("Miniforge")),
-    };
-    github_newest_with(client, Runtime::Conda, "conda-forge/miniforge", Archive::File, name).await
-}
-
 /// The conda program of an installed Miniforge.
 pub fn conda_program(home: &Path) -> PathBuf {
     if cfg!(windows) { home.join("conda").join("Scripts").join("conda.exe") } else { home.join("conda").join("bin").join("conda") }
-}
-
-/// Runs the downloaded Miniforge installer into `<version>/conda`, silently and without
-/// touching PATH, the registry, shortcuts or shell profiles. Leaves nothing behind when it fails.
-pub async fn setup_conda(layout: &Layout, version: &str) -> Result<()> {
-    let home = layout.bin("conda", version);
-    let result = async {
-        let installer = home.join(if cfg!(windows) { "Miniforge3.exe" } else { "Miniforge3.sh" });
-        std::fs::rename(home.join("installed.txt"), &installer)?;
-        let target = home.join("conda");
-        if cfg!(windows) {
-            // NSIS reads /D= as the rest of the command line, so it comes last and unquoted
-            // (spaces are fine there), and it only takes backslashes.
-            let args: Vec<String> = ["/InstallationType=JustMe", "/RegisterPython=0", "/AddToPath=0", "/NoRegistry=1", "/NoShortcuts=1", "/S"]
-                .iter()
-                .map(|s| s.to_string())
-                .chain(std::iter::once(format!("/D={}", target.display().to_string().replace('/', "\\"))))
-                .collect();
-            run_quiet(&installer, &args, &home).await?;
-        } else {
-            let args = vec![installer.to_string_lossy().into_owned(), "-b".to_string(), "-p".to_string(), target.to_string_lossy().into_owned()];
-            run_quiet(Path::new("bash"), &args, &home).await?;
-        }
-        let _ = std::fs::remove_file(&installer);
-        if !conda_program(&home).exists() {
-            return Err(Error::msg("the installer finished without installing conda"));
-        }
-        std::fs::write(home.join("installed.txt"), format!("Miniforge {version}\n"))?;
-        Ok::<_, Error>(())
-    }
-    .await;
-    if let Err(e) = result {
-        let _ = std::fs::remove_dir_all(&home);
-        return Err(Error::msg(format!("Installing Miniforge failed: {e}")));
-    }
-    Ok(())
 }
 
 /// The executable of an installed Compass: the app bundle on macOS, otherwise the file
@@ -922,7 +786,69 @@ pub struct InstallProgress {
 /// Runtimes whose install continues after the download (npm, pip, rustup, Predis): the
 /// installer reports "setup" rather than "done", and the app reports done when it ends.
 pub fn has_setup(runtime: Runtime) -> bool {
-    matches!(runtime, Runtime::Rust | Runtime::Phpredisadmin | Runtime::Conda) || crate::manifest::get(runtime.id()).is_some_and(|m| m.install.is_some())
+    matches!(runtime, Runtime::Phpredisadmin) || crate::manifest::get(runtime.id()).is_some_and(|m| m.install.is_some())
+}
+
+/// Downloads `url` into `path`, hashing as it goes: (bytes, [SHA-256, SHA-512, MD5,
+/// SHA3-256] in hex). `progress` gets the bytes so far and the size, when known. A
+/// connection that drops partway ("error decoding response body", issue #24) is picked up
+/// where it stopped with a Range request, waiting `pause` longer each time; a server that
+/// ignores ranges sends the whole file again, which starts over.
+async fn fetch(client: &reqwest::Client, url: &str, path: &Path, name: &str, pause: Duration, mut progress: impl FnMut(u64, Option<u64>)) -> Result<(u64, [String; 4])> {
+    use tokio::io::AsyncSeekExt;
+    let mut response = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(http)?;
+    let total = response.content_length();
+    let mut file = tokio::fs::File::create(path).await?;
+    let mut hashers = (Sha256::new(), sha2::Sha512::new(), md5::Md5::new(), sha3::Sha3_256::new());
+    let mut downloaded = 0u64;
+    let mut last_emit = Instant::now();
+    progress(0, total);
+    let mut retries = 0;
+    loop {
+        let mut stream = response.bytes_stream();
+        let mut broke = None;
+        while let Some(chunk) = stream.next().await {
+            let chunk = match chunk {
+                Ok(c) => c,
+                Err(e) => {
+                    broke = Some(e);
+                    break;
+                }
+            };
+            hashers.0.update(&chunk);
+            hashers.1.update(&chunk);
+            hashers.2.update(&chunk);
+            hashers.3.update(&chunk);
+            file.write_all(&chunk).await?;
+            downloaded += chunk.len() as u64;
+            if last_emit.elapsed() > Duration::from_millis(150) {
+                progress(downloaded, total);
+                last_emit = Instant::now();
+            }
+        }
+        let Some(e) = broke else { break };
+        // Asking for the rest can fail too while the connection is down: each try waits longer.
+        let again = loop {
+            retries += 1;
+            if retries > MAX_RESUMES {
+                return Err(Error::msg(format!("The download of {name} kept being interrupted ({e}). Check your connection (or proxy) and try again.")));
+            }
+            tokio::time::sleep(pause * retries as u32).await;
+            if let Ok(r) = client.get(url).header(reqwest::header::RANGE, format!("bytes={downloaded}-")).send().await.and_then(|r| r.error_for_status()) {
+                break r;
+            }
+        };
+        if again.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+            file.set_len(0).await?;
+            file.seek(std::io::SeekFrom::Start(0)).await?;
+            hashers = (Sha256::new(), sha2::Sha512::new(), md5::Md5::new(), sha3::Sha3_256::new());
+            downloaded = 0;
+        }
+        response = again;
+    }
+    file.flush().await?;
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    Ok((downloaded, [hex(&hashers.0.finalize()), hex(&hashers.1.finalize()), hex(&hashers.2.finalize()), hex(&hashers.3.finalize())]))
 }
 
 pub async fn install(app: &AppHandle, client: &reqwest::Client, layout: &Layout, release: &Release) -> Result<()> {
@@ -944,41 +870,15 @@ pub async fn install(app: &AppHandle, client: &reqwest::Client, layout: &Layout,
     let extract_dir = layout.tmp().join(format!("{name}.extract"));
 
     let result = async {
-        let response = client.get(&release.url).send().await.and_then(|r| r.error_for_status()).map_err(http)?;
-        let total = response.content_length();
-        let mut file = tokio::fs::File::create(&archive_path).await?;
-        let mut hasher = Sha256::new();
-        let mut hasher512 = sha2::Sha512::new();
-        let mut hasher_md5 = md5::Md5::new();
-        let mut hasher_sha3 = sha3::Sha3_256::new();
-        let mut downloaded = 0u64;
-        let mut last_emit = Instant::now();
-        let mut stream = response.bytes_stream();
-        progress("downloading", 0, total);
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(http)?;
-            hasher.update(&chunk);
-            hasher512.update(&chunk);
-            hasher_md5.update(&chunk);
-            hasher_sha3.update(&chunk);
-            file.write_all(&chunk).await?;
-            downloaded += chunk.len() as u64;
-            if last_emit.elapsed() > Duration::from_millis(150) {
-                progress("downloading", downloaded, total);
-                last_emit = Instant::now();
-            }
-        }
-        file.flush().await?;
-        drop(file);
+        let mut total = None;
+        let (downloaded, digests) = fetch(client, &release.url, &archive_path, &name, Duration::from_secs(2), |downloaded, size| {
+            total = size;
+            progress("downloading", downloaded, size);
+        })
+        .await?;
 
         progress("verifying", downloaded, total);
-        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-        let checks = [
-            (&release.sha256, hex(&hasher.finalize())),
-            (&release.sha512, hex(&hasher512.finalize())),
-            (&release.md5, hex(&hasher_md5.finalize())),
-            (&release.sha3_256, hex(&hasher_sha3.finalize())),
-        ];
+        let checks = [(&release.sha256, &digests[0]), (&release.sha512, &digests[1]), (&release.md5, &digests[2]), (&release.sha3_256, &digests[3])];
         for (expected, actual) in checks {
             if let Some(expected) = expected
                 && !actual.eq_ignore_ascii_case(expected) {
@@ -1166,6 +1066,65 @@ pub async fn updates(client: &reqwest::Client, layout: &Layout) -> Vec<UpdateNot
 mod tests {
     use super::*;
 
+    /// A server that sends half the file, then drops the connection; the next request gets
+    /// the rest (206) when `ranges`, or the whole file again (200) when not.
+    fn flaky_server(body: Vec<u8>, ranges: bool) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file.zip", listener.local_addr().unwrap());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let mut request = [0u8; 4096];
+                let len = stream.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..len]).to_string();
+                let range = request.lines().find_map(|l| l.strip_prefix("range: bytes=").or_else(|| l.strip_prefix("Range: bytes="))).and_then(|r| r.trim_end_matches('-').parse::<usize>().ok());
+                log.lock().unwrap().push(range.map_or("full".to_string(), |r| format!("from {r}")));
+                if n == 0 {
+                    // Promises the whole file, sends half, hangs up.
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\n\r\n", body.len());
+                    let _ = stream.write_all(&body[..body.len() / 2]);
+                    continue;
+                }
+                match range.filter(|_| ranges) {
+                    Some(from) => {
+                        let _ = write!(stream, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{}\r\n\r\n", body.len() - from, body.len() - 1, body.len());
+                        let _ = stream.write_all(&body[from..]);
+                    }
+                    None => {
+                        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                        let _ = stream.write_all(&body);
+                    }
+                }
+            }
+        });
+        (url, seen)
+    }
+
+    // Issue #24: large downloads failed with "error decoding response body" when the
+    // connection dropped partway.
+    #[tokio::test]
+    async fn an_interrupted_download_picks_up_where_it_stopped() {
+        let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let want = { let mut h = Sha256::new(); h.update(&body); h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>() };
+        let dir = std::env::temp_dir().join(format!("lr-fetch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for ranges in [true, false] {
+            let (url, seen) = flaky_server(body.clone(), ranges);
+            let path = dir.join(format!("file-{ranges}.zip"));
+            let (bytes, digests) = fetch(&client(), &url, &path, "test", Duration::from_millis(10), |_, _| {}).await.unwrap();
+            assert_eq!(bytes, body.len() as u64);
+            assert_eq!(std::fs::read(&path).unwrap(), body, "the file on disk is the whole file (ranges: {ranges})");
+            assert_eq!(digests[0], want, "the hash covers the whole file once (ranges: {ranges})");
+            let seen = seen.lock().unwrap().clone();
+            assert_eq!(seen[0], "full");
+            assert!(if ranges { seen[1].starts_with("from ") } else { seen.len() == 2 }, "{seen:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Every manifest source, against the real GitHub and npm APIs: catches asset names
     /// that don't exist. `cargo test --lib live_manifest_catalogs -- --ignored --nocapture`
     /// (set GITHUB_TOKEN: it makes ~20 API calls).
@@ -1177,7 +1136,7 @@ mod tests {
         for m in crate::manifest::built_ins().iter().filter(|m| m.source.here().is_some_and(|s| !s.lamprabit)) {
             let Some(runtime) = Runtime::from_id(&m.id) else { continue };
             match manifest_releases(&client, runtime).await {
-                Ok(list) => println!("{:<14} {}", m.id, list.iter().map(|r| format!("{} [{}{}]", r.version, if r.sha256.is_some() { "sha256" } else if r.sha512.is_some() { "sha512" } else if r.md5.is_some() { "md5" } else { "unchecked" }, r.label.as_ref().map(|l| format!(", {l}")).unwrap_or_default())).collect::<Vec<_>>().join("  ")),
+                Ok(list) => println!("{:<14} {}", m.id, list.iter().map(|r| format!("{} [{}{}]", r.version, if r.sha256.is_some() { "sha256" } else if r.sha512.is_some() { "sha512" } else if r.md5.is_some() { "md5" } else if r.sha3_256.is_some() { "sha3" } else { "unchecked" }, r.label.as_ref().map(|l| format!(", {l}")).unwrap_or_default())).collect::<Vec<_>>().join("  ")),
                 Err(e) if m.unavailable_here().is_some() => println!("{:<14} unavailable here: {e}", m.id),
                 Err(e) => failed.push(format!("{}: {e}", m.id)),
             }

@@ -64,6 +64,9 @@ const BUILT_IN: &[&str] = &[
     include_str!("../services/bun.yaml"),
     include_str!("../services/deno.yaml"),
     include_str!("../services/uv.yaml"),
+    include_str!("../services/conda.yaml"),
+    include_str!("../services/sqlite.yaml"),
+    include_str!("../services/rust.yaml"),
     include_str!("../services/composer.yaml"),
     include_str!("../services/java.yaml"),
     include_str!("../services/go.yaml"),
@@ -1661,12 +1664,12 @@ impl Manifest {
         }
         let var_conditions = self.vars.iter().flat_map(|(_, cases)| cases.iter().filter_map(|c| c.when.as_deref()));
         for when in self.conditions().into_iter().chain(var_conditions) {
-            if version_condition(when).is_some() || when.strip_prefix("installed.").is_some_and(|id| !id.is_empty()) {
+            if version_condition(when).is_some() || when.strip_prefix("installed.").is_some_and(|id| !id.is_empty()) || when.trim_start_matches('!') == "msvc" {
                 continue;
             }
             let name = when.trim_start_matches('!').strip_prefix("setting.").unwrap_or_default();
             if self.settings.get(name).is_none() {
-                return Err(format!("if: \"{when}\" must be setting.<name> (or !setting.<name>) for a setting in settings, or a version comparison like version>=10.11"));
+                return Err(format!("if: \"{when}\" must be setting.<name> (or !setting.<name>) for a setting in settings, a version comparison like version>=10.11, installed.<id> or msvc"));
             }
         }
 
@@ -1771,7 +1774,7 @@ impl Manifest {
             out.extend(c.env.iter().map(|(_, v)| v.as_str()));
         }
         fn command(c: &crate::setup::Command) -> Vec<&str> {
-            std::iter::once(c.program.as_str()).chain(c.args.iter().flat_map(Arg::all)).collect()
+            std::iter::once(c.program.as_str()).chain(c.args.iter().chain(&c.raw).flat_map(Arg::all)).chain(c.env.iter().map(|(_, v)| v.as_str())).collect()
         }
         if let Some(i) = &self.init {
             out.extend(i.done.iter().map(String::as_str));
@@ -1797,7 +1800,8 @@ impl Manifest {
         }
         out.extend(self.vars.iter().flat_map(|(_, cases)| cases.iter().flat_map(|c| c.value.as_deref().into_iter().chain(c.glob.as_deref()))));
         if let Some(i) = &self.install {
-            out.extend(i.clean.iter().map(String::as_str));
+            out.extend(i.clean.iter().chain(&i.remove).map(String::as_str));
+            out.extend(i.expect.iter().flat_map(Arg::all));
             out.extend(i.run.iter().flat_map(command));
         }
         for o in &self.once {
@@ -1937,7 +1941,9 @@ fn check_source(src: &Source, builtin: bool) -> std::result::Result<(), String> 
     }
     crate::sources::check(src)?;
     let vendor = src.json.is_some() || src.page.is_some();
-    let inline = src.json.as_ref().is_some_and(|j| j.sha256.is_some() || j.sha512.is_some());
+    // Or the page's own text has it (SQLite's SHA3-256 next to each file).
+    let in_page = src.page.as_ref().is_some_and(|p| p.text && regex::Regex::new(&p.link).is_ok_and(|re| re.capture_names().flatten().any(|n| n == "sha256" || n == "sha3")));
+    let inline = in_page || src.json.as_ref().is_some_and(|j| j.sha256.is_some() || j.sha512.is_some());
     if vendor && !inline && matches!(src.checksum, Checksum::GithubDigest | Checksum::Npm) {
         return Err("source: a json or page download needs its checksum: json.sha256/sha512 from the answer, or checksum: { sha256 | sha512 | md5: <file> }".into());
     }
@@ -2014,8 +2020,8 @@ fn placeholders(text: &str) -> std::result::Result<Vec<String>, String> {
         let inner = after[..end].trim();
         let (name, filter) = inner.split_once('|').map(|(n, f)| (n.trim(), Some(f.trim()))).unwrap_or((inner, None));
         if let Some(f) = filter
-            && f != "slash" {
-                return Err(format!("unknown filter |{f} (only |slash)"));
+            && f != "slash" && f != "backslash" {
+                return Err(format!("unknown filter |{f} (only |slash and |backslash)"));
             }
         out.push(name.to_string());
         rest = &after[end + 2..];
@@ -2153,6 +2159,8 @@ impl<'a> Ctx<'a> {
     /// Fills in the placeholders. What follows a folder placeholder up to the next space is
     /// a path (`{{etc}}/my.ini`, `--dir={{data}}/x`): its `/` become this OS's separator,
     /// unless the placeholder has `|slash` (config files and MSYS programs want `/`).
+    /// `|backslash` makes the value itself `\`-only, for Windows programs that accept
+    /// nothing else (an NSIS installer's /D=), whatever slashes the LampRabit folder has.
     pub fn render(&self, text: &str) -> Result<String> {
         let mut out = String::new();
         let mut rest = text;
@@ -2170,14 +2178,19 @@ impl<'a> Ctx<'a> {
             let after = &rest[start + 2..];
             let end = after.find("}}").ok_or_else(|| Error::msg(format!("unclosed {{{{ in \"{text}\"")))?;
             let inner = after[..end].trim();
-            let (name, slash) = match inner.split_once('|') {
-                Some((n, _)) => (n.trim(), true),
-                None => (inner, false),
+            let (name, filter) = match inner.split_once('|') {
+                Some((n, f)) => (n.trim(), Some(f.trim())),
+                None => (inner, None),
             };
+            let slash = filter == Some("slash");
             let value = self.value(name)?;
             let is_folder = FOLDERS.contains(&name) || name.starts_with("needs.") || name.starts_with("runtime.");
             native = is_folder && !slash;
-            out.push_str(&if slash { value.replace('\\', "/") } else { value });
+            out.push_str(&match filter {
+                Some("slash") => value.replace('\\', "/"),
+                Some("backslash") => value.replace('/', "\\"),
+                _ => value,
+            });
             rest = &after[end + 2..];
         }
         push(&mut out, rest, &mut native);
@@ -2196,6 +2209,10 @@ impl<'a> Ctx<'a> {
         let Some(when) = when else { return true };
         if let Some(id) = when.strip_prefix("installed.") {
             return self.settings.versions.get(id).is_some();
+        }
+        // Visual Studio's C++ Build Tools are installed (Windows): Rust's MSVC toolchain links.
+        if when == "msvc" || when == "!msvc" {
+            return crate::runtimes::msvc_build_tools() == (when == "msvc");
         }
         if let Some((op, want)) = version_condition(when) {
             let want = crate::version::numbers(want);
@@ -2340,6 +2357,8 @@ pub struct Found {
     pub sha256: Option<String>,
     pub sha512: Option<String>,
     pub md5: Option<String>,
+    /// SQLite publishes SHA3-256 hashes in its download page.
+    pub sha3_256: Option<String>,
     /// A published checksum file still to fetch: (which hash, its address).
     pub checksum_file: Option<(Hash, String)>,
     pub label: Option<String>,
@@ -2458,7 +2477,7 @@ pub fn select(m: &Manifest, src: &Source, json: &serde_json::Value) -> Result<Ve
         }
         // An empty tag label (`tags: { ".windows.1": "" }`) is no label.
         let label = tag_label.filter(|l| !l.is_empty()).or_else(|| src.label.as_ref().map(|l| l.replace("{major}", &major.to_string()).replace("{version}", &version)));
-        let candidate = Found { version, url, archive: asset.archive, sha256, sha512: None, md5: None, checksum_file, label };
+        let candidate = Found { version, url, archive: asset.archive, sha256, sha512: None, md5: None, sha3_256: None, checksum_file, label };
         match src.versions {
             Versions::Latest | Versions::Newest | Versions::NewestTag | Versions::All => {
                 found.push(candidate);
@@ -2511,6 +2530,7 @@ fn select_npm(m: &Manifest, src: &Source, json: &serde_json::Value) -> Result<Ve
         sha256: None,
         sha512,
         md5: None,
+        sha3_256: None,
         checksum_file: None,
         label,
     }])
@@ -2610,6 +2630,9 @@ connection:
         assert_eq!(args.len(), if cfg!(windows) { 4 } else { 6 });
         assert_eq!(ctx.connection().unwrap().env, vec![("ECHO_URL".to_string(), "http://127.0.0.1:7000".to_string()), ("ECHO_KEY".to_string(), String::new())]);
         assert_eq!(ctx.render("{{data|slash}}/x").unwrap(), format!("{}/x", layout.data("echo").to_string_lossy().replace('\\', "/")));
+        // An NSIS installer's /D= takes backslashes only, whatever the folder was written with.
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(ctx.render("/D={{data|backslash}}/x").unwrap(), format!("/D={}{sep}x", layout.data("echo").to_string_lossy().replace('/', "\\")));
     }
 
     #[test]

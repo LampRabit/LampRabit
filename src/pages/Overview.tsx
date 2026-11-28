@@ -17,7 +17,6 @@ import {
   Package,
   FileCog,
   FileText,
-  FolderOpen,
   Keyboard,
   Layers,
   Layers3,
@@ -67,7 +66,8 @@ import {
 } from "../lib/api";
 import { readPref, useAppStore, writePref, type Activity, notifyError } from "../lib/store";
 import { dbTools, preferredTool, toolUrl } from "../lib/tools";
-import { TILE, runtimeTiles, tileFor } from "../components/runtimes";
+import { TILE, tileFor } from "../components/runtimes";
+import HomeProjects from "../components/HomeProjects";
 import { formatClock, formatUptime, useNow } from "../lib/time";
 import { connection, copyText, envText } from "../lib/connections";
 import { formatBytes, formatCpu, useUsage, useUsageSampler } from "../lib/usage";
@@ -399,8 +399,9 @@ type ServiceLayout = "list" | "tiles" | "compact";
 /** How Home lays out its services: rows (the default), big tiles three to a row, or compact tiles four to a row. Kept per device. */
 const LAYOUTS: { id: ServiceLayout; label: string; icon: typeof LayoutList; grid: string }[] = [
   { id: "list", label: "List", icon: LayoutList, grid: "space-y-2.5" },
-  { id: "tiles", label: "Tiles", icon: LayoutGrid, grid: "grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3" },
-  { id: "compact", label: "Compact tiles", icon: Grid3x3, grid: "grid items-start gap-2.5 grid-cols-2 md:grid-cols-3 lg:grid-cols-4" },
+  // Tiles stretch to their row's height (actions pinned to the bottom), so a row lines up.
+  { id: "tiles", label: "Tiles", icon: LayoutGrid, grid: "grid items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3" },
+  { id: "compact", label: "Compact tiles", icon: Grid3x3, grid: "grid items-stretch gap-2.5 grid-cols-2 md:grid-cols-3 lg:grid-cols-4" },
 ];
 
 const sameServices = (a: ServiceKind[], b: ServiceKind[]) => a.length === b.length && a.every((k) => b.includes(k));
@@ -757,16 +758,20 @@ function ServiceRow({
       onMouseDown={onFocus}
       aria-label={`${service.label}, ${status.text}${service.installed ? `, port ${service.port}` : ""}`}
       className={clsx(
-        "rounded-xl border bg-surface transition-[border-color,background-color,box-shadow] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
-        selected ? "border-accent/50 bg-accent-soft/40" : "border-line shadow-card",
+        "rounded-xl border bg-surface transition-[border-color,background-color,box-shadow,opacity] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+        // Selected stands out most (solid border and a ring); running is a quiet green tint;
+        // the rest is plain. Colour stays for status.
+        selected ? "border-accent bg-accent-soft/60 shadow-card ring-2 ring-accent/25" : running ? "border-ok/50 bg-ok/8 shadow-card" : "border-line shadow-card",
         !service.installed && "border-dashed",
-        profileActive && !inProfile && "opacity-75",
+        tile && "h-full",
+        // Outside the active profile: faded, back to full while pointed at or focused.
+        profileActive && !inProfile && "opacity-50 focus-within:opacity-100 hover:opacity-100",
       )}
     >
       {tile ? (
         // A click anywhere on a tile (but its controls) ticks it.
         <div
-          className={clsx("flex flex-col", compact ? "gap-2 p-3" : "gap-3 p-4", service.installed && "cursor-pointer")}
+          className={clsx("flex h-full flex-col", compact ? "gap-2 p-3" : "gap-3 p-4", service.installed && "cursor-pointer")}
           onClick={(e) => {
             if ((e.target as HTMLElement).closest("button, a, input, select, label, [role=menu], [role=menuitem]")) return;
             if (window.getSelection()?.toString()) return;
@@ -781,9 +786,10 @@ function ServiceRow({
               {compact ? compactName : selectName("block max-w-full truncate")}
               {compact ? (
                 <>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {/* One line, whatever the port's length: a wrapped port made its tile taller. */}
+                  <div className="mt-1 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap">
                     <Pill tone={status.tone}>{status.text}</Pill>
-                    {service.installed && service.port > 0 && <span className="font-mono text-xs text-muted tabular-nums">:{service.port}</span>}
+                    {service.installed && service.port > 0 && <span className="truncate font-mono text-xs text-muted tabular-nums">:{service.port}</span>}
                   </div>
                   {/* One quiet line of detail: live usage while running, otherwise the version or what it is. */}
                   <p className="mt-1 truncate text-[11px] text-muted" title={running ? undefined : meta.blurb}>
@@ -824,7 +830,7 @@ function ServiceRow({
             </p>
           )}
           {/* Start/stop and restart on the left; copy and the menu on the right. */}
-          <div className={clsx("-mx-1.5 flex items-center gap-0.5 border-t border-line/60", compact ? "pt-2" : "pt-2.5")}>
+          <div className={clsx("-mx-1.5 mt-auto flex items-center gap-0.5 border-t border-line/60", compact ? "pt-2" : "pt-2.5")}>
             {startStop}
             <span className="ml-auto flex items-center gap-0.5">
               {compact && running && openButton}
@@ -1015,6 +1021,19 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
     if (url) openUrl(url).catch(notifyError);
   };
   const tools = [
+    // LampRabit's own database client first; opening it starts it (and the web server).
+    {
+      tool: "karotx" as const,
+      label: "KarotX",
+      ready: up(web) && up("karotx"),
+      need: "Starts KarotX, then opens",
+      readyText: "Every local database",
+      installed: installed("karotx"),
+      open: () => {
+        const url = toolUrl("karotx", sites, mailUi, settings?.ports.services["karotx.http"]);
+        if (url) openUrl(url).catch(notifyError);
+      },
+    },
     { tool: "mailpit" as const, label: "Mailpit inbox", ready: up("mailpit"), need: "Starts Mailpit, then opens", readyText: "Open inbox", installed: installed("mailpit"), open: () => openUrl(toolUrl("mailpit", sites, mailUi) ?? "http://localhost:8025/").catch(notifyError) },
     { tool: "phpmyadmin" as const, label: "phpMyAdmin", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Browse databases", installed: !!toolUrl("phpmyadmin", sites, mailUi), open: webTool("phpmyadmin") },
     { tool: "adminer" as const, label: "Adminer", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Lightweight database admin", installed: !!toolUrl("adminer", sites, mailUi), open: webTool("adminer") },
@@ -1026,7 +1045,7 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
     <FoldCard id="home-shortcuts" defaultOpen={true} title="Quick shortcuts" extra={<span className="text-xs text-muted">{readyCount} of {tools.length} ready</span>}>
       <div className="space-y-1">
         {tools.map((t) => {
-          const tiles = runtimeTiles[t.tool];
+          const tiles = tileFor(t.tool);
           const hint = !t.installed ? "Not installed" : t.ready ? t.readyText : t.need;
           return (
             <button
@@ -1116,12 +1135,10 @@ function ConnectPanel({ services, onCopy }: { services: ServiceInfo[]; onCopy: (
 
 /**
  * The most recent projects, at the top of the side column so the services keep the main
- * one: each opens its card on Sites, its site, or its folder.
+ * one: run, open, share, Git and the rest from each row (components/HomeProjects.tsx).
  */
 function ProjectList({ sites, onNew }: { sites: Site[]; onNew: () => void }) {
   const navigate = useAppStore((s) => s.navigate);
-  const openSite = useAppStore((s) => s.openSite);
-  const recent = [...sites].sort((a, b) => b.modified - a.modified).slice(0, 4);
   return (
     <FoldCard
       id="home-recent"
@@ -1133,38 +1150,7 @@ function ProjectList({ sites, onNew }: { sites: Site[]; onNew: () => void }) {
         </button>
       }
     >
-      {recent.length === 0 && <p className="px-1 py-2 text-sm text-muted">Each folder in www becomes a site.</p>}
-      <ul className="space-y-0.5">
-        {recent.map((site) => (
-          <li key={site.path} className="group flex items-center gap-1 rounded-xl hover:bg-surface-2/60">
-            <button type="button" onClick={() => openSite(site.path)} className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left" title={`${site.name}: open its card on Sites`}>
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-sm font-medium text-muted uppercase" aria-hidden>
-                {site.name.slice(0, 1)}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{site.name}</span>
-                <span className="block truncate text-xs text-muted">
-                  {site.framework ?? site.language}
-                  {site.gitBranch && ` · ${site.gitBranch}`}
-                </span>
-              </span>
-            </button>
-            <Button size="sm" variant="ghost" onClick={() => openUrl(site.url).catch(notifyError)} aria-label={`Open ${site.domain}`} title={`Open ${site.url}`}>
-              <ExternalLink size={14} />
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => openPath(site.path).catch(notifyError)} aria-label={`Open ${site.name} folder`} title="Open the folder">
-              <FolderOpen size={14} />
-            </Button>
-          </li>
-        ))}
-      </ul>
-      <button
-        onClick={onNew}
-        className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-line py-2 text-sm font-medium text-muted hover:border-accent/50 hover:bg-accent-soft/40 hover:text-accent-text"
-        title="New project (N)"
-      >
-        <Plus size={14} /> New project
-      </button>
+      <HomeProjects sites={sites} onNew={onNew} />
     </FoldCard>
   );
 }

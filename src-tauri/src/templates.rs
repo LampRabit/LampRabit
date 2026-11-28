@@ -749,7 +749,9 @@ fn placeholders(text: &str) -> Vec<String> {
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
         let Some(end) = rest[start..].find("}}") else { break };
-        out.push(rest[start + 2..start + end].trim().to_string());
+        // A filter (`|path`) isn't part of the name.
+        let inner = rest[start + 2..start + end].trim();
+        out.push(inner.split_once('|').map_or(inner, |(n, _)| n.trim()).to_string());
         rest = &rest[start + end + 2..];
     }
     out
@@ -884,9 +886,12 @@ impl Values {
         while let Some(start) = rest.find("{{") {
             let Some(end) = rest[start..].find("}}") else { break };
             out.push_str(&rest[..start]);
-            let name = rest[start + 2..start + end].trim();
+            let inner = rest[start + 2..start + end].trim();
+            // `|path`: a Java package as its folders (com.example.app → com/example/app).
+            let (name, filter) = inner.split_once('|').map_or((inner, None), |(n, f)| (n.trim(), Some(f.trim())));
             match name.strip_prefix("random:").and_then(|n| n.parse().ok()) {
                 Some(len) => out.push_str(&crate::projects::random_string(len)),
+                None if filter == Some("path") => out.push_str(&self.get(name).replace('.', "/")),
                 None => out.push_str(&self.get(name)),
             }
             rest = &rest[start + end + 2..];
@@ -1092,6 +1097,14 @@ pub fn source(layout: &Layout, id: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_java_package_becomes_its_folders() {
+        let values = Values(BTreeMap::from([("vars.package".to_string(), "com.acme.shop".to_string())]));
+        assert_eq!(values.render("src/main/java/{{vars.package|path}}/HelloController.java"), "src/main/java/com/acme/shop/HelloController.java");
+        assert_eq!(values.render("package {{ vars.package }};"), "package com.acme.shop;");
+        assert_eq!(placeholders("{{vars.package|path}}/x"), ["vars.package"]);
+    }
 
     #[test]
     fn built_in_templates_load() {

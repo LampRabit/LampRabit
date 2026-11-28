@@ -28,6 +28,8 @@ const views = {
   "home-tiles": "page=overview&layout=tiles&profiles=1",
   "home-compact": "page=overview&layout=compact&profiles=1&theme=dark",
   "home-compact-light": "page=overview&layout=compact&profiles=1",
+  // A profile picked: the services outside it fade.
+  "home-profile": "page=overview&layout=compact&profiles=1&active=API",
   "home-list": "page=overview&profiles=1",
   palette: "page=overview&palette=1",
   "palette-dark": "page=overview&palette=1&theme=dark",

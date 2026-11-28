@@ -161,14 +161,6 @@ pub(crate) async fn install_runtime(app: AppHandle, state: State<'_, AppState>, 
         // Some runtimes need a setup step after the download; the install isn't finished
         // (and the version isn't used) until it is.
         let setup = match release.runtime {
-            Runtime::Rust => {
-                logs::system(&app, logs::Level::Info, format!("Installing Rust {} with rustup", release.version));
-                runtimes::setup_rust(&layout, &release.version).await
-            }
-            Runtime::Conda => {
-                logs::system(&app, logs::Level::Info, "Running the Miniforge installer (a few minutes)");
-                runtimes::setup_conda(&layout, &release.version).await
-            }
             Runtime::Phpredisadmin => {
                 logs::system(&app, logs::Level::Info, "Adding Predis, phpRedisAdmin's Redis client");
                 runtimes::add_predis(&state.http, &layout, &release.version).await

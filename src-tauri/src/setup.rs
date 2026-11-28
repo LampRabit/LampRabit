@@ -30,6 +30,15 @@ pub struct Command {
     /// The working folder; the install folder when not given.
     #[serde(default)]
     pub cwd: Option<String>,
+    /// Variables for this command only (rustup's RUSTUP_HOME and CARGO_HOME, inside the
+    /// install rather than the user's home).
+    #[serde(default)]
+    pub env: Ordered<String>,
+    /// Arguments after `args`, passed exactly as written: on Windows a program gets them
+    /// unquoted even with spaces (an NSIS installer's `/D=<folder>` must be last and
+    /// unquoted, or it's ignored and the program installs to its default folder).
+    #[serde(default)]
+    pub raw: Vec<Arg>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -39,6 +48,13 @@ pub struct Install {
     #[serde(default)]
     pub clean: Vec<String>,
     pub run: Vec<Command>,
+    /// Paths that must exist afterwards (`on` picks per platform): an installer can exit 0
+    /// without having installed anything.
+    #[serde(default)]
+    pub expect: Vec<Arg>,
+    /// Removed once everything worked: an installer that has done its job.
+    #[serde(default)]
+    pub remove: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -152,7 +168,7 @@ pub async fn upgrade(m: &Manifest, settings: &Settings, layout: &Layout) -> Resu
     let ctx = Ctx::new(m, settings, layout)?;
     let args = ctx.args(&g.upgrade)?;
     let (program, rest) = args.split_first().ok_or_else(|| Error::msg(format!("{}: guard.upgrade is empty", m.id)))?;
-    let (ok, text) = output(program, rest, &ctx.home(), &env(m, &ctx)?).await?;
+    let (ok, text) = output(program, rest, &[], &ctx.home(), &env(m, &ctx)?).await?;
     if !ok {
         return Err(Error::msg(format!("{}'s upgrade failed: {}", m.name, text.lines().last().unwrap_or_default())));
     }
@@ -181,7 +197,7 @@ pub async fn init(m: &Manifest, settings: &Settings, layout: &Layout) -> Result<
     for c in init.run.iter().filter(|c| manifest::matches(&c.on)) {
         let program = ctx.render(&c.program)?;
         let args = ctx.args(&c.args)?;
-        let (ok, text) = output(&program, &args, &ctx.home(), &env).await?;
+        let (ok, text) = output(&program, &args, &[], &ctx.home(), &env).await?;
         if !ok {
             let _ = std::fs::remove_dir_all(&data);
             // Some servers only explain in their own log.
@@ -216,6 +232,15 @@ pub async fn install(m: &Manifest, settings: &Settings, layout: &Layout, version
             let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
         }
         run_all(&ctx, &steps.run, &env(m, &ctx)?).await?;
+        for path in ctx.args(&steps.expect)? {
+            if !PathBuf::from(&path).exists() {
+                return Err(Error::msg(format!("it finished without creating {path}")));
+            }
+        }
+        for path in &steps.remove {
+            let p = PathBuf::from(ctx.render(path)?);
+            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        }
         if let Some(marker) = ctx.binary()
             && !marker.exists() {
                 std::fs::write(marker, format!("{} {version}\n", m.name))?;
@@ -252,6 +277,9 @@ async fn run_all(ctx: &Ctx<'_>, commands: &[Command], env: &[(String, String)]) 
     for c in commands.iter().filter(|c| manifest::matches(&c.on)) {
         let program = ctx.render(&c.program)?;
         let mut env = env.to_vec();
+        for (key, value) in c.env.iter() {
+            env.push((key.clone(), ctx.render(value)?));
+        }
         let path = ctx.args(&c.path)?;
         if !path.is_empty() {
             let rest = std::env::var_os("PATH").unwrap_or_default();
@@ -262,7 +290,7 @@ async fn run_all(ctx: &Ctx<'_>, commands: &[Command], env: &[(String, String)]) 
             Some(cwd) => PathBuf::from(ctx.render(cwd)?),
             None => ctx.home(),
         };
-        let (ok, text) = output(&program, &ctx.args(&c.args)?, &cwd, &env).await?;
+        let (ok, text) = output(&program, &ctx.args(&c.args)?, &ctx.args(&c.raw)?, &cwd, &env).await?;
         if !ok {
             return Err(Error::msg(text.trim().lines().last().unwrap_or("it failed").to_string()));
         }
@@ -312,9 +340,15 @@ fn env(m: &Manifest, ctx: &Ctx) -> Result<Vec<(String, String)>> {
     run.env.iter().filter_map(|(k, v)| ctx.pick(v).map(|v| ctx.render(v).map(|v| (k.clone(), v)))).collect()
 }
 
-async fn output(program: &str, args: &[String], cwd: &Path, env: &[(String, String)]) -> Result<(bool, String)> {
+async fn output(program: &str, args: &[String], raw: &[String], cwd: &Path, env: &[(String, String)]) -> Result<(bool, String)> {
     let mut cmd = tokio::process::Command::new(program);
     cmd.args(args).current_dir(cwd).envs(env.iter().map(|(k, v)| (k, v)));
+    #[cfg(windows)]
+    for a in raw {
+        cmd.raw_arg(a);
+    }
+    #[cfg(not(windows))]
+    cmd.args(raw);
     crate::procgroup::prepare(&mut cmd);
     let out = cmd.output().await.map_err(|e| Error::msg(format!("Couldn't run {program}: {e}")))?;
     Ok((out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))))

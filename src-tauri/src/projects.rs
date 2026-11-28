@@ -277,6 +277,23 @@ pub fn random_string(len: usize) -> String {
     out
 }
 
+/// The server a new project's database goes on when the request doesn't name one: the
+/// default database if it's installed and the template takes it, else the first installed
+/// server the template takes, SQLite (a file, nothing to install) last. Only looking at
+/// MariaDB and MySQL failed Laravel projects on a PostgreSQL-only setup (2026-11-28).
+pub fn pick_engine(settings: &crate::config::Settings, supported: &[crate::templates::DbEngine]) -> Option<crate::templates::DbEngine> {
+    use crate::templates::DbEngine;
+    let installed = |e: DbEngine| e == DbEngine::Sqlite || settings.versions.get(e.id()).is_some();
+    let default = match settings.default_database {
+        Database::Mariadb => DbEngine::Mariadb,
+        Database::Mysql => DbEngine::Mysql,
+    };
+    if supported.contains(&default) && installed(default) {
+        return Some(default);
+    }
+    supported.iter().copied().find(|&e| e != DbEngine::Sqlite && installed(e)).or_else(|| supported.iter().copied().find(|&e| e == DbEngine::Sqlite))
+}
+
 /// The server a project's database goes on: the one asked for, else the default database.
 pub fn engine(settings: &crate::config::Settings, req: &NewProject) -> Option<crate::templates::DbEngine> {
     use crate::templates::DbEngine;
@@ -499,8 +516,9 @@ fn values(ctx: &Ctx<'_>, req: &NewProject, template: &Template, url: &str, php: 
         }.into()),
         // Maven's wrapper: a .cmd on Windows; elsewhere through sh, since zips drop the
         // executable bit.
-        ("mvnw".into(), if cfg!(windows) { "mvnw.cmd".into() } else { "sh mvnw".into() }),
-        ("gradlew".into(), if cfg!(windows) { "gradlew.bat".into() } else { "sh gradlew".into() }),
+        // By path on Windows: cmd may not look in the current folder (`local_program`).
+        ("mvnw".into(), if cfg!(windows) { ".\\mvnw.cmd".into() } else { "sh mvnw".into() }),
+        ("gradlew".into(), if cfg!(windows) { ".\\gradlew.bat".into() } else { "sh gradlew".into() }),
         ("java_major".into(), ctx.settings.versions.get("java").and_then(|v| v.split('.').next().map(str::to_string)).unwrap_or_else(|| "21".into())),
         ("mail.host".into(), "127.0.0.1".into()),
         ("mail.port".into(), ctx.settings.ports.service("mailpit.smtp").to_string()),
@@ -705,6 +723,16 @@ fn extract(ctx: &Ctx<'_>, bytes: Vec<u8>, url: &str, strip: Option<&str>, dir: &
     Ok(())
 }
 
+/// On Windows, a command whose program is a file in the project (`mvnw.cmd`, `gradlew.bat`)
+/// gets `.\` in front: with NoDefaultCurrentDirectoryInExePath set (hardened systems, some
+/// tools' terminals), cmd doesn't look in the current folder, and Spring Boot's
+/// `mvnw.cmd spring-boot:run` failed as "not recognized" (2026-11-28).
+pub fn local_program(dir: &Path, command: &str) -> String {
+    let first = command.split_whitespace().next().unwrap_or_default();
+    let local = cfg!(windows) && !first.contains(['\\', '/', '"']) && first.contains('.') && dir.join(first).is_file();
+    if local { format!(".\\{command}") } else { command.to_string() }
+}
+
 /// How a template's shell command runs: cmd on Windows, sh elsewhere.
 pub fn shell(command: &str) -> (PathBuf, Vec<String>) {
     if cfg!(windows) {
@@ -833,8 +861,8 @@ pub async fn build(ctx: &Ctx<'_>, req: &NewProject, template: &Template, source:
                 run(ctx, php_bin, &full, &cwd, &path).await?;
             }
             Action::Run(command) => {
-                let (program, args) = shell(&values.render(command));
                 std::fs::create_dir_all(&cwd)?;
+                let (program, args) = shell(&local_program(&cwd, &values.render(command)));
                 run(ctx, &program, &args, &cwd, &path).await?;
             }
             Action::Download(d) => {
@@ -949,6 +977,40 @@ pub async fn build(ctx: &Ctx<'_>, req: &NewProject, template: &Template, source:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_in_the_project_is_run_by_its_path_on_windows() {
+        let dir = std::env::temp_dir().join(format!("lr-local-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("mvnw.cmd"), "").unwrap();
+        let run = |c: &str| local_program(&dir, c);
+        if cfg!(windows) {
+            assert_eq!(run("mvnw.cmd spring-boot:run"), r".\mvnw.cmd spring-boot:run");
+        } else {
+            assert_eq!(run("mvnw.cmd spring-boot:run"), "mvnw.cmd spring-boot:run");
+        }
+        // Already a path, on PATH, or not in the folder: unchanged.
+        assert_eq!(run(r".\mvnw.cmd test"), r".\mvnw.cmd test");
+        assert_eq!(run("npm run dev"), "npm run dev");
+        assert_eq!(run("gradlew.bat bootRun"), "gradlew.bat bootRun");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_project_uses_an_installed_database_server() {
+        use crate::templates::DbEngine::*;
+        let laravel = [Mariadb, Mysql, Postgres, Sqlite];
+        let mut settings = crate::config::Settings::default();
+        // Nothing installed: SQLite needs nothing; a MySQL-only template has no choice.
+        assert_eq!(pick_engine(&settings, &laravel), Some(Sqlite));
+        assert_eq!(pick_engine(&settings, &[Mariadb, Mysql]), None);
+        // The default (MariaDB) isn't installed, PostgreSQL is: the 2026-11-28 report.
+        settings.versions.set("postgres", Some("19.0.0".into()));
+        assert_eq!(pick_engine(&settings, &laravel), Some(Postgres));
+        settings.versions.set("mariadb", Some("11.8.5".into()));
+        assert_eq!(pick_engine(&settings, &laravel), Some(Mariadb), "the default wins when installed");
+        assert_eq!(pick_engine(&settings, &[Postgres]), Some(Postgres));
+    }
 
     #[test]
     fn python_projects_with_pip_uv_or_conda() {

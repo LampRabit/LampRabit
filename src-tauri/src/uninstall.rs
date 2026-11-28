@@ -66,7 +66,12 @@ pub async fn run(layout: &Layout, config_dir: &Path) -> Report {
     if let Err(e) = crate::overrides::remove_defender_exclusion(layout).await {
         problems.push(format!("{e} Remove {} from Windows Security's exclusions by hand.", layout.root().display()));
     }
-    let _ = tunnels::set_ngrok_token(None);
+    // Every saved ngrok authtoken leaves the system keychain too.
+    let saved = crate::config::Settings::load(&config_dir.join("settings.toml")).map(|s| s.ngrok_tokens).unwrap_or_default();
+    for token in &saved {
+        let _ = tunnels::forget_ngrok_token(&token.id);
+    }
+    tunnels::forget_old_ngrok_token();
     // AI assistants' "lamprabit" entries, and the copy of LampRabit they ran (Windows).
     problems.extend(crate::mcp_clients::remove_all());
     if let Some(dir) = crate::mcp_clients::launcher_dir().filter(|d| d.exists())

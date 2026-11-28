@@ -63,6 +63,8 @@ Backlog (`plans/backlog/`), each with what exists today, feasibility checked aga
 | Mobile Dev Hub, Dart/Flutter, phone ↔ local backend, LAN testing | [mobile-dev-hub.md](plans/backlog/mobile-dev-hub.md) | not started |
 | One-click service binding to projects | [service-binding.md](plans/backlog/service-binding.md) | step 1 built as phase 29 |
 | Local BaaS (Firebase emulators, PocketBase), Stripe | [local-baas-payments.md](plans/backlog/local-baas-payments.md) | not started, confirmed |
+| Install from a terminal (PowerShell, Command Prompt, bash/sh), winget/Homebrew later | [terminal-install.md](plans/backlog/terminal-install.md) | decided, not started |
+| HydraDB (graph database on object storage) as a service | [hydradb.md](plans/backlog/hydradb.md) | on hold until the user's go-ahead |
 | Projects from any folder/drive, offline recovery | [projects-anywhere.md](plans/backlog/projects-anywhere.md) | approved |
 | WebSockets: proxy, tester, WS doctor | [websockets.md](plans/backlog/websockets.md) | proxy mostly shipped |
 | Share a site: QR, expiry, password, base-URL hints | [share-improvements.md](plans/backlog/share-improvements.md) | shipped; follow-ups |
