@@ -3,6 +3,8 @@
     "rootDir": "C:\\lampRabit",
     "tld": "test",
     "cloudflareDomain": "",
+    "ngrokTokens": [],
+    "ngrokDefault": null,
     "ports": {
       "http": 80,
       "https": 443,

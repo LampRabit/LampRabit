@@ -25,9 +25,10 @@ Every runtime is checksum-checked before use. "LampRabit's builds" are built fro
 | PHP 8.1–8.5 | Yes (windows.php.net) | Yes (LampRabit's static builds) | Yes (LampRabit's static builds) |
 | Node.js | Yes (through nvm-windows) | Yes (through nvm) | Yes (through nvm) |
 | Java (Temurin), Python, Go, Rust | Yes | Yes | Yes |
-| Composer, Bun, Deno, uv, conda, Maven, Gradle | Yes | Yes | Yes |
+| Composer, Bun, Deno, uv, Maven, Gradle | Yes | Yes | Yes |
+| conda (Miniforge) | Yes, when LampRabit's folder path has no spaces (Miniforge's own rule) | Yes | Yes |
 | MariaDB | Yes | Yes (LampRabit's builds of the LTS releases) | Yes |
-| MySQL | Yes | Yes (Oracle's builds for recent macOS) | Yes |
+| MySQL | Yes | Apple silicon only (Oracle's builds for recent macOS; Oracle no longer builds for Intel Macs) | Yes |
 | PostgreSQL 14–18 | Yes | Yes | Yes |
 | MongoDB, mongosh, database tools, Compass | Yes | Yes | Yes |
 | SQLite shell | Yes | Yes | Yes |
@@ -35,7 +36,8 @@ Every runtime is checksum-checked before use. "LampRabit's builds" are built fro
 | Neo4j | Yes | Yes | Yes |
 | Redis (with redis-cli) | Yes (community redis-windows build) | Yes (LampRabit's builds) | Yes (LampRabit's builds) |
 | Memcached | Yes (nono303's build, repackaged by LampRabit) | Yes (LampRabit's builds) | Yes (LampRabit's builds) |
-| Meilisearch, Elasticsearch | Yes | Yes | Yes |
+| Meilisearch | Yes | Yes | Yes |
+| Elasticsearch | Yes | Apple silicon only (Elastic no longer builds for Intel Macs) | Yes |
 | Typesense | No (no Windows build) | Yes | Yes |
 | OpenSearch | Yes | No (no macOS build) | Yes |
 | RustFS | Yes | Apple silicon only | Yes |
@@ -44,6 +46,7 @@ Every runtime is checksum-checked before use. "LampRabit's builds" are built fro
 | Ollama, n8n | Yes | Yes | Yes |
 | Git | Yes (MinGit), or your own Git | Your own Git (`xcode-select --install`) | Your own Git (`sudo apt install git`) |
 | Mailpit, phpMyAdmin, Adminer, phpPgAdmin, pgAdmin, phpRedisAdmin | Yes | Yes | Yes |
+| KarotX (LampRabit's database client) | Yes | Yes | Yes (needs a desktop keychain: GNOME Keyring or KWallet) |
 | Cloudflare Tunnel, ngrok | Yes | Yes | Yes |
 
 ## Install
@@ -52,7 +55,7 @@ Every runtime is checksum-checked before use. "LampRabit's builds" are built fro
 1. Download `LampRabit_<version>_x64-setup.exe` (or the `.msi` for managed installs) from the Releases page.
 2. Run it. LampRabit installs per user; administrator rights aren't required for the app itself.
 3. **"Windows protected your PC"** appears because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
-4. Apache and PHP need the Microsoft Visual C++ 2015–2022 Redistributable (x64). LampRabit checks for it and shows an **Install** button on the Overview page if it's missing.
+4. Apache and PHP need the Microsoft Visual C++ 2015–2022 Redistributable (x64). LampRabit checks for it and shows an **Install** button on the Home page if it's missing.
 
 ### macOS
 1. Download `LampRabit_<version>_aarch64.dmg` (Apple Silicon: M1 and later) or `LampRabit_<version>_x64.dmg` (Intel).

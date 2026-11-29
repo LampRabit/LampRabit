@@ -20,6 +20,12 @@ Yes, but not at the same time on the same ports. Stop one before starting the ot
 **Where are my files?**
 Everything is in one folder: `C:\lampRabit` on Windows, `~/lampRabit` on macOS and Linux. Projects are in `www`, databases in `data`, logs in `logs`.
 
+**Can I add a service LampRabit doesn't have?**
+Yes. Write a `service.yaml` (the format is in the [service manifest reference](../services.md)), then choose **Services → Add a service** and pick it. LampRabit shows what it downloads, runs and uses before anything is added. `lamprabit service try service.yaml` tests it in a throwaway folder first.
+
+**How do I find a setting or an action quickly?**
+Press Ctrl+K (Cmd+K on macOS), or click Search in the title bar, and type what you're looking for.
+
 ## Sites
 
 **How do I add a site?**
@@ -59,8 +65,11 @@ Raise Settings → Web server → **PHP workers per version** (default 4).
 **What are the database credentials?**
 Host `127.0.0.1`, user `root`, no password. MariaDB is on port `3306`, MySQL on `3307`, PostgreSQL on `5432`, MongoDB on `27017`. Each service's card shows its connection details and can copy them as `.env` lines.
 
-**How do I open phpMyAdmin?**
-Install it on the Services page (Developer tools), then use the MariaDB card's **Open phpMyAdmin** button or the quick link on Overview. It's also at `http://localhost/phpmyadmin`.
+**How do I look at my databases?**
+Install **KarotX**, LampRabit's own database client, from Services (or Home's Quick shortcuts). It opens at `https://karotx.test` with every local database already connected, including your projects' SQLite files. On Linux it needs a desktop keychain (GNOME Keyring or KWallet); without one it stops at start-up.
+
+**How do I open phpMyAdmin (or another client)?**
+Install it on the Services page (Developer tools), then use the database's **Open** button or the quick link on Home. Which app **Open** uses is chosen per database on its Services page or in Settings → Databases. phpMyAdmin is also at `http://localhost/phpmyadmin`.
 
 **I switched MariaDB to an older major version and it won't start.**
 LampRabit blocks this to protect your data: the files were last used by a newer MariaDB. Switch back to that version on the Services page. Moving up to a newer version is fine; LampRabit upgrades the system tables automatically.

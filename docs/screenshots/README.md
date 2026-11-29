@@ -1,13 +1,27 @@
 # Product screenshots
 
-`overview.png`, `overview-dark.png`, `sites.png`, `services.png`, `git-workflow.png` and `ai-assistants.png` are the images embedded in the root README. Capture the app's current layout using the fake-backend browser harness in `scripts/screenshots/`; it avoids exposing a real environment's project names, paths or credentials.
+These are the images embedded in the root README. They're captured from the real pages with a fake backend (`scripts/screenshots/`), so no real environment's project names, paths or credentials appear in them.
 
 From the repository root, with Node.js dependencies installed and Edge or Chrome available:
 
 ```sh
-npm run screenshots -- home home-dark sites services logs settings assistants git-changes git-history git-branches
+npm run screenshots -- home-tiles home-dark palette sites services-database git-changes assistants
 ```
 
-The harness writes PNGs to `scripts/screenshots/out/`. The README views map to `home` â†’ `overview.png`, `home-dark` â†’ `overview-dark.png`, `sites` â†’ `sites.png`, `services` â†’ `services.png`, `git-changes` â†’ `git-workflow.png`, and `assistants` â†’ `ai-assistants.png`. Review them before copying. The fixtures are representative UI data, not screenshots of a live user's services. Do not commit unreviewed screenshots containing personal paths or tokens.
+The harness writes PNGs to `scripts/screenshots/out/`. Copy them here under these names:
 
-The harness also has additional states such as first-run onboarding, project Health, Git changes/history/branches and the AI assistant settings page. Query options are documented at the top of `scripts/screenshots/harness.tsx`.
+| View | File |
+|---|---|
+| `home-tiles` | `overview.png` |
+| `home-dark` | `overview-dark.png` |
+| `palette` | `command-palette.png` |
+| `sites` | `sites.png` |
+| `services-database` | `services.png` |
+| `git-changes` | `git-workflow.png` |
+| `assistants` | `ai-assistants.png` |
+
+Look at each one before copying it. The fixtures are sample data, not a live user's services; never commit a screenshot that shows a personal path or a real token. Refresh the fixtures first when the catalog changed: `cargo test --lib write_ui_fixtures -- --ignored` in `src-tauri/`.
+
+If `npm run screenshots` doesn't exit after writing the files, the Vite server it started is still running: stop it, or start `npx vite --port 1430 --strictPort` yourself and run `node scripts/screenshots/shoot.mjs <views>` without `--serve`. The first capture after the server starts can time out while Vite prepares the dependencies; run it again.
+
+More views (first run, setup guide, project health, Git history/branches/tags/stashes, logs, dependencies, macOS and Linux title bars) are listed in `scripts/screenshots/shoot.mjs`; the query options are at the top of `scripts/screenshots/harness.tsx`.

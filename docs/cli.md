@@ -48,7 +48,7 @@ Exit codes: `0` done, `1` the request failed (the message says why), `2` usage, 
 
 No terminal needed: **Settings → AI assistants** does it from the app.
 
-- **Connect** adds LampRabit to supported clients from Settings â†’ AI assistants. Integrations include Claude Desktop, Claude Code, Codex, Cursor, VS Code, GitHub Copilot CLI, Windsurf, Gemini CLI, Antigravity, LM Studio, Cline, Roo Code, Kiro and opencode. LampRabit updates the relevant MCP config while preserving other entries; **Disconnect** removes its entry. The client can start LampRabit's MCP server even when the window is closed.
+- **Connect** adds LampRabit to supported clients from Settings → AI assistants. Integrations include Claude Desktop, Claude Code, Codex, Cursor, VS Code, GitHub Copilot CLI, Windsurf, Gemini CLI, Antigravity, LM Studio, Cline, Roo Code, Kiro and opencode. LampRabit updates the relevant MCP config while preserving other entries; **Disconnect** removes its entry. The client can start LampRabit's MCP server even when the window is closed.
 - **Run the MCP server in LampRabit** serves it over HTTP at `http://127.0.0.1:39813/mcp` (Settings → Ports → MCP server) for assistants that connect by URL. Only this computer can reach it; requests need the token shown there (`Authorization: Bearer …`), and requests from web pages are refused. The section shows the `claude mcp add` command and the JSON to copy.
 
 By hand, `lamprabit mcp` is the same server over stdio, for example:
