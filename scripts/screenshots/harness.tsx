@@ -236,7 +236,16 @@ const answers: Record<string, unknown> = {
   ],
   git_remote_tags: ["v1.0.0", "v1.1.0", "v0.9.0"],
   installed_runtimes: Object.entries(settings.versions).map(([runtime, active]) => ({ runtime, active, versions: [active] })),
-  runtime_catalog: [{ runtime: "php", version: "8.4.14", url: "https://example.com/php.zip", sha256: null, archive: "zip", label: null }],
+  // Each runtime offers its own newer releases (one list for all showed PHP's versions on Apache's page).
+  runtime_catalog: ({ runtime }: { runtime: string }) =>
+    (({ php: ["8.5.0", "8.3.28"], apache: ["2.4.66"], nginx: ["1.29.3"], mariadb: ["12.1.2", "11.4.9"], mysql: ["9.5.0"], redis: ["8.4.0"], mailpit: ["1.28.0"], composer: ["2.9.2"] } as Record<string, string[]>)[runtime] ?? []).map((version) => ({
+      runtime,
+      version,
+      url: `https://example.com/${runtime}-${version}.zip`,
+      sha256: null,
+      archive: "zip",
+      label: null,
+    })),
   runtime_requirements: [],
   runtime_updates: [],
   node_status: { manager: "nvm-windows", managerVersion: "1.2.2", current: "24.11.1", installed: ["24.11.1"], needsElevation: false, packageManagers: [{ id: "pnpm", enabled: true }, { id: "yarn", enabled: false }], corepack: true },
@@ -347,6 +356,8 @@ const guide = q.get("guide");
 if (guide === "guide" || guide === "import") useAppStore.setState({ setupGuideOpen: guide });
 if (q.get("templateEditor")) useAppStore.setState({ templateEditor: {} });
 if (q.get("palette")) useAppStore.setState({ paletteOpen: true });
+// A Settings section, scrolled to the way the command palette opens it: ?settings=assistants.
+if (q.get("settings")) useAppStore.setState({ page: "settings", settingsFocus: q.get("settings") });
 // One service on the Services page (its database client choice, what it needs running).
 if (q.get("service")) useAppStore.setState({ serviceFocus: q.get("service") as never });
 await import("../../src/main");
@@ -369,6 +380,12 @@ if (gitView) await click((el) => el.getAttribute("role") === "tab" && !!el.textC
 const file = q.get("file");
 if (file) await click((el) => el.textContent?.includes(file) ?? false);
 if (q.get("filters")) await click((el) => el.textContent?.trim().startsWith("Filters") ?? false);
+// Headless capture doesn't wait for the page's smooth scroll: jump to the section instead.
+const section = q.get("settings");
+if (section) {
+  for (let i = 0; i < 50 && useAppStore.getState().settingsFocus; i++) await new Promise((r) => setTimeout(r, 100));
+  document.getElementById(`settings-${section}`)?.scrollIntoView({ behavior: "instant", block: "start" });
+}
 // macOS draws its traffic lights over the title bar; stand-ins where trafficLightPosition puts them
 // (x 18, y 18; 12px buttons 20px apart) show whether they clear the logo.
 if (q.get("os") === "macos") {

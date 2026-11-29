@@ -33,7 +33,7 @@ Some features are limited by platform. Runtime availability varies by OS, archit
 
 ## Suggested site map
 
-1. **Home**: hero (pitch, download button, screenshot of the Overview page), three to six feature highlights, "Switching from XAMPP or Laragon?" call-out, footer.
+1. **Home**: hero (pitch, download button, screenshot of the app's Home page), three to six feature highlights, "Switching from XAMPP or Laragon?" call-out, footer.
 2. **Features**: grouped as in [features.md](features.md).
 3. **Download**: OS-detected download button, system requirements, links to installation docs.
 4. **Docs**
