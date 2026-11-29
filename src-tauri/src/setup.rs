@@ -389,4 +389,65 @@ mod tests {
         assert_eq!(crate::configs::mysql_data(&settings, &layout), layout.data("mysql-8.4"));
         let _ = std::fs::remove_dir_all(layout.root());
     }
+
+    /// Every value a set-up step uses, rendered with what that step really has: install
+    /// steps get the version being installed and what it needs; init, once, after_start and
+    /// upgrade get the active version and nothing from `needs`. All of them pass the
+    /// service's `run.env` too. n8n's install once failed on {{ui.url}} this way.
+    #[test]
+    fn set_up_steps_render_with_what_they_are_given() {
+        let layout = Layout::new(std::env::temp_dir().join(format!("lr-setup-steps-{}", std::process::id())));
+        let commands = |ctx: &Ctx, list: &[Command], what: &str| {
+            for c in list {
+                let id = &ctx.manifest.id;
+                ctx.render(&c.program).unwrap_or_else(|e| panic!("{id} {what}: {e}"));
+                for args in [&c.args, &c.path, &c.raw] {
+                    ctx.args(args).unwrap_or_else(|e| panic!("{id} {what}: {e}"));
+                }
+                for v in c.cwd.iter().chain(c.env.iter().map(|(_, v)| v)) {
+                    ctx.render(v).unwrap_or_else(|e| panic!("{id} {what}: {e}"));
+                }
+            }
+        };
+        for m in manifest::built_ins() {
+            let mut settings = Settings::default();
+            settings.versions.set(&m.id, Some("1.0.0".into()));
+            if let Some(install) = &m.install {
+                let mut ctx = Ctx::at(m, &settings, &layout, "1.0.0");
+                for need in &m.needs {
+                    ctx.set(format!("needs.{}.home", need.runtime), "home");
+                    ctx.set(format!("needs.{}.bin", need.runtime), "bin");
+                }
+                env(m, &ctx).unwrap_or_else(|e| panic!("{} install, run.env: {e}", m.id));
+                commands(&ctx, &install.run, "install");
+                for p in install.clean.iter().chain(&install.remove) {
+                    ctx.render(p).unwrap_or_else(|e| panic!("{} install: {e}", m.id));
+                }
+                ctx.args(&install.expect).unwrap_or_else(|e| panic!("{} install: {e}", m.id));
+            }
+            let ctx = Ctx::new(m, &settings, &layout).unwrap();
+            if m.init.is_some() || m.guard.is_some() || !m.once.is_empty() || !m.after_start.is_empty() {
+                env(m, &ctx).unwrap_or_else(|e| panic!("{} set-up, run.env: {e}", m.id));
+            }
+            if let Some(init) = &m.init {
+                commands(&ctx, &init.run, "init");
+                for p in &init.done {
+                    ctx.render(p).unwrap_or_else(|e| panic!("{} init: {e}", m.id));
+                }
+            }
+            for once in &m.once {
+                ctx.render(&once.marker).unwrap_or_else(|e| panic!("{} once: {e}", m.id));
+                commands(&ctx, &once.run, "once");
+            }
+            commands(&ctx, &m.after_start, "after_start");
+            if let Some(g) = &m.guard {
+                for p in [&g.marker, &g.when] {
+                    ctx.render(p).unwrap_or_else(|e| panic!("{} guard: {e}", m.id));
+                }
+                ctx.args(&g.upgrade).unwrap_or_else(|e| panic!("{} guard: {e}", m.id));
+            }
+        }
+        let n8n = manifest::get("n8n").unwrap();
+        assert_eq!(Ctx::at(n8n, &Settings::default(), &layout, "1.0.0").render("{{ui.url}}").unwrap(), "https://n8n.test/");
+    }
 }

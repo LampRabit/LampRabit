@@ -403,10 +403,6 @@ fn manifest_spec(kind: ServiceKind, settings: &Settings, layout: &Layout) -> Res
             return Err(Error::msg(need.hint.clone()));
         }
     }
-    if m.ui.is_some() {
-        let url = sites::tools(settings, layout).into_iter().find(|t| t.tool == Some(kind.id())).map(|t| t.url).unwrap_or_default();
-        ctx.set("ui.url", url);
-    }
     let run = m.run.as_ref().ok_or_else(|| Error::msg(format!("{}'s manifest has no run section", m.name)))?;
     let program = ctx.pick(&run.program).ok_or_else(|| Error::msg(format!("{} has no program for {}", m.name, manifest::platform())))?;
     let stop_cmd = match &m.stop {

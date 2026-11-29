@@ -35,7 +35,9 @@ Plan: [../plans/active/phase-27-pluggable-services.md](../plans/active/phase-27-
 
 Plan: [../plans/active/phase-29-service-binding.md](../plans/active/phase-29-service-binding.md). Step 1 built 2026-11-27 (manifest `binding:`, New Project's Services section, Connect on the Overview, S3 buckets); next: try it in the app, then disconnect and more framework adapters.
 
-## Next release: 0.7.0 (bumped, committed and pushed; CI and smoke green; not tagged)
+## Next release: 0.7.0 (merged to `main`, tagged, draft release; **not published**)
+
+2026-11-29: PR #25 merged (`fe0ff16`), `v0.7.0` pushed there, draft release made. Then n8n's install was found broken (`{{ui.url}}`); fixed with a test for every set-up step, not pushed yet. The tag has to move to the fixed commit (ask the user). LampRabit's GitHub pages and downloads 404 for the public and Actions doesn't run: the user is contacting GitHub Support. **Don't publish until the user confirms** ([session](../sessions/2026-11-29-release-n8n.md)).
 
 Checked 2026-11-28 on `dev-1.0` at `a9b7626`: CI green on Windows, macOS and Linux; the full smoke run's only failures (OpenSearch's Java, RabbitMQ's Erlang in CI, Elasticsearch on Intel Macs) were fixed in `b240e2d`/`a9b7626` and their re-run passed on all four systems. Next: tag `v0.7.0` when the user says so.
 
