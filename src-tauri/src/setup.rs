@@ -426,6 +426,14 @@ mod tests {
                 ctx.args(&install.expect).unwrap_or_else(|e| panic!("{} install: {e}", m.id));
             }
             let ctx = Ctx::new(m, &settings, &layout).unwrap();
+            // A `glob:` var names something the install created (pgAdmin's
+            // venv/lib/python3.x/…): make it, so only a placeholder can fail here.
+            for case in m.vars.iter().flat_map(|(_, cases)| cases) {
+                if let Some(pattern) = &case.glob {
+                    let path = ctx.render(pattern).unwrap_or_else(|e| panic!("{} glob: {e}", m.id));
+                    std::fs::create_dir_all(path.replace('*', "3.13")).unwrap();
+                }
+            }
             if m.init.is_some() || m.guard.is_some() || !m.once.is_empty() || !m.after_start.is_empty() {
                 env(m, &ctx).unwrap_or_else(|e| panic!("{} set-up, run.env: {e}", m.id));
             }

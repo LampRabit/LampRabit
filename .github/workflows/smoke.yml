@@ -51,7 +51,7 @@ jobs:
         run: |
           sudo apt-get update
           # Tauri's, a display for WebKitGTK (no window opens), and MySQL's libaio.
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config xvfb libaio1t64
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config xvfb libaio1t64 gnome-keyring
       # RabbitMQ runs on the system's Erlang outside Windows, installed the way its message
       # tells users to (Ubuntu's own Erlang is too old for RabbitMQ 4), when it's tested.
       - name: Erlang for RabbitMQ (Linux)
@@ -93,7 +93,10 @@ jobs:
           root="$RUNNER_TEMP/lamprabit-smoke"
           bin="src-tauri/target/debug/lamprabit"
           if [ "$RUNNER_OS" = "Linux" ]; then
-            GDK_BACKEND=x11 xvfb-run -a "$bin" --smoke-test "$root" $list
+            # KarotX keeps its state key in the desktop keychain (Secret Service), which a
+            # runner doesn't have: start an unlocked GNOME Keyring on a session bus.
+            export bin root list
+            dbus-run-session -- bash -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && GDK_BACKEND=x11 xvfb-run -a "$bin" --smoke-test "$root" $list'
           else
             "$bin" --smoke-test "$root" $list
           fi
