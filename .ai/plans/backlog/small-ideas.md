@@ -12,6 +12,7 @@ Ideas too small for their own file. Source: [spec](../source-specs/2026-11-21-fe
 ## Side projects (the user's, separate repositories)
 
 - **KarotX:** the user's Go single-binary database client, to ship as a LampRabit service. Fits phase 27 once local/registry manifests work (steps C/D); it then replaces "database client" in the Tools tab.
+  - **KarotX 0.2.1 (to do, the user's choice 2026-11-29):** when the OS has no keychain (Linux without Secret Service: WSL, servers, minimal desktops), keep the state key in a key file only the user can read (0600) next to the state, instead of exiting with code 1. Then the Linux smoke job's GNOME Keyring step can go.
 - **WarenX:** a Chrome extension exposing DOM, console and network to MCP. Separate product; LampRabit's MCP server could later proxy its tools.
 
 ## Verify before planning (unknowns from the spec)

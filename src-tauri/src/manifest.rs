@@ -2044,19 +2044,25 @@ pub struct Ctx<'a> {
 impl<'a> Ctx<'a> {
     pub fn new(manifest: &'a Manifest, settings: &'a Settings, layout: &'a Layout) -> Result<Self> {
         let version = settings.versions.get(&manifest.id).cloned().ok_or_else(|| Error::msg(format!("{} is not installed", manifest.name)))?;
-        Ok(Self { manifest, settings, layout, version, extra: BTreeMap::new() })
+        Ok(Self { manifest, settings, layout, version, extra: Self::computed(manifest, settings) })
     }
 
     /// For a version that isn't active yet (its install steps).
     pub fn at(manifest: &'a Manifest, settings: &'a Settings, layout: &'a Layout, version: &str) -> Self {
-        Self { manifest, settings, layout, version: version.to_string(), extra: BTreeMap::new() }
+        Self { manifest, settings, layout, version: version.to_string(), extra: Self::computed(manifest, settings) }
     }
 
     /// For what doesn't need an install (paths shown before the first one, connection
     /// details): the active version when there is one.
     pub fn any(manifest: &'a Manifest, settings: &'a Settings, layout: &'a Layout) -> Self {
         let version = settings.versions.get(&manifest.id).cloned().unwrap_or_default();
-        Self { manifest, settings, layout, version, extra: BTreeMap::new() }
+        Self { manifest, settings, layout, version, extra: Self::computed(manifest, settings) }
+    }
+
+    /// Values every context has: `{{ui.url}}`, which the service's `run.env` may use and
+    /// which install and set-up steps render too (n8n's install failed without it).
+    fn computed(manifest: &Manifest, settings: &Settings) -> BTreeMap<String, String> {
+        crate::sites::ui_url(settings, manifest).map(|url| ("ui.url".to_string(), url)).into_iter().collect()
     }
 
     pub fn set(&mut self, name: impl Into<String>, value: impl Into<String>) {

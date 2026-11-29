@@ -356,6 +356,14 @@ pub fn needs_hosts_file(settings: &Settings) -> bool {
     settings.tld != "localhost"
 }
 
+/// The address of a service's web interface (its manifest's `ui`), as `tools` serves it.
+/// Known before the service is installed, so its install steps can render `{{ui.url}}`.
+pub fn ui_url(settings: &Settings, m: &crate::manifest::Manifest) -> Option<String> {
+    let ui = m.ui.as_ref()?;
+    let ssl = settings.sites.get(&m.id).and_then(|s| s.ssl).unwrap_or(settings.https_by_default);
+    Some(site_url(settings, settings.primary_server(), &format!("{}.{}", ui.domain, settings.tld), ssl))
+}
+
 fn site_url(settings: &Settings, server: Server, domain: &str, ssl: bool) -> String {
     let (http, https) = settings.server_ports(server);
     match (ssl, https, http) {
