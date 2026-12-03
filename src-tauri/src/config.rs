@@ -176,6 +176,31 @@ pub struct SiteSettings {
     pub php_ini: std::collections::BTreeMap<String, String>,
     /// Xdebug starts with every request of this site, not only with XDEBUG_TRIGGER.
     pub xdebug: bool,
+    /// Services connected from LampRabit (binding.rs), with what each line was before, so
+    /// Disconnect can put it back. Kept here, not in lamprabit.toml: the .env it describes
+    /// is this machine's.
+    pub bindings: Vec<ServiceBinding>,
+}
+
+/// A service connected to a project: the file its lines went into, and each line's text
+/// before (None: the file didn't have it).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ServiceBinding {
+    pub service: String,
+    /// Relative to the project (`.env`, `.env.local`).
+    pub file: String,
+    pub lines: Vec<BoundLine>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BoundLine {
+    pub key: String,
+    /// What LampRabit wrote.
+    pub value: String,
+    /// The whole line before, comments included (`# REDIS_HOST=127.0.0.1`).
+    pub previous: Option<String>,
 }
 
 /// Another domain of a project (admin.shop.test), with the same choices as the main one.

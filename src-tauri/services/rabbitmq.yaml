@@ -75,10 +75,61 @@ docs: https://www.rabbitmq.com/docs
 binding:
   role: queue
   label: Message queue
+  # Each project gets its own virtual host, named after it.
+  creates: rabbitmq_vhost
   keys:
     RABBITMQ_HOST: 127.0.0.1
     RABBITMQ_PORT: "{{port.amqp}}"
     RABBITMQ_USER: guest
     RABBITMQ_PASSWORD: guest
-    AMQP_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}"
-    RABBITMQ_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}"
+    RABBITMQ_VHOST: "{{project}}"
+    AMQP_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}/{{project}}"
+    RABBITMQ_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}/{{project}}"
+    CELERY_BROKER_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}/{{project}}"
+  frameworks:
+    # QUEUE_CONNECTION stays as it is until config/queue.php has the connection below.
+    laravel:
+      env: { RABBITMQ_HOST: 127.0.0.1, RABBITMQ_PORT: "{{port.amqp}}", RABBITMQ_USER: guest, RABBITMQ_PASSWORD: guest, RABBITMQ_VHOST: "{{project}}" }
+      composer: [vladimir-yuldashev/laravel-queue-rabbitmq]
+      snippet:
+        file: config/queue.php
+        text: |
+          // In 'connections'; then QUEUE_CONNECTION=rabbitmq in .env.
+          'rabbitmq' => [
+              'driver' => 'rabbitmq',
+              'hosts' => [[
+                  'host' => env('RABBITMQ_HOST', '127.0.0.1'),
+                  'port' => env('RABBITMQ_PORT', {{port.amqp}}),
+                  'user' => env('RABBITMQ_USER', 'guest'),
+                  'password' => env('RABBITMQ_PASSWORD', 'guest'),
+                  'vhost' => env('RABBITMQ_VHOST', '/'),
+              ]],
+          ],
+    django: &python
+      env: { AMQP_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}/{{project}}", CELERY_BROKER_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}/{{project}}" }
+      snippet:
+        file: app.py
+        text: |
+          # Celery reads CELERY_BROKER_URL from the environment. Without Celery, pika:
+          import os
+
+          import pika
+
+          connection = pika.BlockingConnection(pika.URLParameters(os.environ["AMQP_URL"]))
+    flask: *python
+    fastapi: *python
+    springboot:
+      env: { SPRING_RABBITMQ_HOST: 127.0.0.1, SPRING_RABBITMQ_PORT: "{{port.amqp}}", SPRING_RABBITMQ_USERNAME: guest, SPRING_RABBITMQ_PASSWORD: guest, SPRING_RABBITMQ_VIRTUAL_HOST: "{{project}}" }
+      snippet:
+        file: pom.xml
+        text: |
+          <!-- Gradle: implementation 'org.springframework.boot:spring-boot-starter-amqp' -->
+          <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+          </dependency>
+    nextjs: &node
+      env: { AMQP_URL: "amqp://guest:guest@127.0.0.1:{{port.amqp}}/{{project}}" }
+    nuxt: *node
+    nestjs: *node
+    express: *node

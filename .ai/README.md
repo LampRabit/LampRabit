@@ -20,7 +20,7 @@ Everything AI agents need for this project lives in `.ai/`. Start here: find the
 | Traps already hit (sysinfo threads, CRLF, Vitest in Git Bash…) | [instructions/pitfalls.md](instructions/pitfalls.md) |
 | Current state, the active branch, the next step | [progress/status.md](progress/status.md) |
 | Timeline of releases and milestones | [progress/history.md](progress/history.md) |
-| Everything since 0.6.0, for the website and release notes | [../docs/since-0.6.md](../docs/since-0.6.md) |
+| Everything since 0.7.0, for the website and release notes | [../docs/since-0.7.md](../docs/since-0.7.md) |
 | What was asked in a past session | [sessions/README.md](sessions/README.md) |
 
 ### Decisions by area (`context/decisions/`)
@@ -47,7 +47,7 @@ Read the one for the code you're changing. Don't reverse a decision without aski
 | Roadmap: every phase with its status and product-level decisions | [plans/roadmap.md](plans/roadmap.md) |
 | **Active:** phase 27, pluggable services (branch `dev-1.0`) | [plans/active/phase-27-pluggable-services.md](plans/active/phase-27-pluggable-services.md) |
 | Phase 28, command palette (complete, not released) | [plans/active/phase-28-command-palette.md](plans/active/phase-28-command-palette.md) |
-| **Active:** phase 29, services for projects at create and clone (service binding) | [plans/active/phase-29-service-binding.md](plans/active/phase-29-service-binding.md) |
+| Phase 29, services for projects at create and clone (complete 2026-11-29, not released) | [plans/completed/phase-29-service-binding.md](plans/completed/phase-29-service-binding.md) |
 | Completed phases (6, 7, 9–26), one file each | [plans/completed/](plans/completed/) |
 | **Order** of the backlog (confirmed 2026-11-21) | [plans/roadmap.md](plans/roadmap.md) "Next" |
 
@@ -61,7 +61,7 @@ Backlog (`plans/backlog/`), each with what exists today, feasibility checked aga
 | Dynamic dashboard (Home redesign) | [dynamic-dashboard.md](plans/backlog/dynamic-dashboard.md) | redesign |
 | ASP.NET Core / .NET | [dotnet.md](plans/backlog/dotnet.md) | not started |
 | Mobile Dev Hub, Dart/Flutter, phone ↔ local backend, LAN testing | [mobile-dev-hub.md](plans/backlog/mobile-dev-hub.md) | not started |
-| One-click service binding to projects | [service-binding.md](plans/backlog/service-binding.md) | step 1 built as phase 29 |
+| One-click service binding to projects | [service-binding.md](plans/backlog/service-binding.md) | built as phase 29; follow-ups only |
 | Local BaaS (Firebase emulators, PocketBase), Stripe | [local-baas-payments.md](plans/backlog/local-baas-payments.md) | not started, confirmed |
 | Install from a terminal (PowerShell, Command Prompt, bash/sh), winget/Homebrew later | [terminal-install.md](plans/backlog/terminal-install.md) | decided, not started |
 | HydraDB (graph database on object storage) as a service | [hydradb.md](plans/backlog/hydradb.md) | on hold until the user's go-ahead |

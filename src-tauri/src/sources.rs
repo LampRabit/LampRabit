@@ -257,11 +257,19 @@ pub fn from_json(m: &Manifest, src: &Source, j: &JsonSource, vars: &Vars, entrie
         let file: Option<Value> = match &j.files {
             None => Some(e.item.clone()),
             Some(path) => {
-                let list = lookup(&e.item, path, None);
+                // `*` is the item's own fields: windows.php.net keys each build by its name
+                // (`ts-vs17-x64`), and `file: { "@key": … }` picks one by that key.
+                let list = if path == "*" { Some(e.item.clone()) } else { lookup(&e.item, path, None) };
+                let files: Vec<(Option<String>, Value)> = match list {
+                    Some(Value::Array(a)) => a.into_iter().map(|f| (None, f)).collect(),
+                    Some(Value::Object(o)) => o.into_iter().map(|(k, f)| (Some(k), f)).collect(),
+                    _ => vec![],
+                };
                 let mut picked = None;
-                for f in list.as_ref().and_then(Value::as_array).into_iter().flatten() {
-                    if matches_all(&j.file, f, vars, &base)? {
-                        picked = Some(f.clone());
+                for (k, f) in files {
+                    let ctx = Ctx { key: k.as_deref().or(base.key), ..base };
+                    if matches_all(&j.file, &f, vars, &ctx)? {
+                        picked = Some(f);
                         break;
                     }
                 }
@@ -284,7 +292,9 @@ pub fn from_json(m: &Manifest, src: &Source, j: &JsonSource, vars: &Vars, entrie
                 Some(Label::Text(t)) => Some(vars.fill(t, &ctx)?),
                 Some(Label::Map { from, map, otherwise }) => {
                     let value = text(lookup_ctx(&ctx, from)).unwrap_or_default();
-                    match map.get(&value) {
+                    // An exact key first, then one with `*` (`"*-*"`: PHP's rebuilds, 8.4.27-1).
+                    let mapped = map.get(&value).or_else(|| map.iter().find(|(k, _)| k.contains('*') && glob(k, &value)).map(|(_, l)| l));
+                    match mapped {
                         Some(l) => Some(vars.fill(l, &ctx)?),
                         None => match otherwise {
                             Some(o) => Some(vars.fill(o, &ctx)?),
@@ -392,7 +402,7 @@ fn candidates(asset: Option<&manifest::Asset>, version: &str) -> Vec<String> {
 /// one version (its fallback files) all stay, in order.
 pub fn choose(src: &Source, found: Vec<Found>) -> Vec<Found> {
     let key = |v: &str| crate::version::numbers(v);
-    let found: Vec<Found> = found.into_iter().filter(|f| !src.skip.contains(&f.version)).collect();
+    let found: Vec<Found> = found.into_iter().filter(|f| !src.skip.contains(&f.version) && !src.too_old(&f.version)).collect();
     let mut versions: Vec<String> = Vec::new();
     for f in &found {
         if !versions.contains(&f.version) {
@@ -745,6 +755,36 @@ mod tests {
         assert_eq!(found.iter().find(|f| f.version == "8.4.7").unwrap().label.as_deref(), Some("LTS"));
         assert_eq!(first.checksum_file, Some((Hash::Md5, format!("{}.md5", first.url))));
         assert_eq!(found[0].version, "9.5.0", "newest first");
+    }
+
+    /// windows.php.net's releases.json, as it was on 2026-11-29: one entry per line, its
+    /// builds keyed by name, and lines older than 8.1 still listed.
+    #[test]
+    fn php_builds_from_windows_php_net() {
+        let (m, src) = source_of("php", false);
+        let j = src.json.as_ref().unwrap();
+        let line = |version: &str, vs: &str| {
+            let build = |kind: &str, arch: &str| serde_json::json!({"mtime": "x", "zip": {"path": format!("php-{version}-{kind}Win32-{vs}-{arch}.zip"), "size": "34MB", "sha256": format!("{kind}{arch}{version}")}});
+            serde_json::json!({"version": version, "source": {"path": "php-src.tar.gz"},
+                format!("nts-{vs}-x64"): build("nts-", "x64"), format!("ts-{vs}-x86"): build("", "x86"), format!("ts-{vs}-x64"): build("", "x64")})
+        };
+        let answer = serde_json::json!({"7.4": line("7.4.33", "vc15"), "8.0": line("8.0.30", "vs16"), "8.1": line("8.1.34", "vs16"), "8.4": line("8.4.28-1", "vs17"), "8.6": line("8.6.0", "vs18")});
+        let found = from_json(m, src, j, &Vars::new(m).unwrap(), entries(&answer, &j.items)).unwrap();
+        assert_eq!(found.iter().map(|f| f.version.as_str()).collect::<Vec<_>>(), ["8.6.0", "8.4.28-1", "8.1.34"], "8.1 and newer, newest first");
+        let f = &found[1];
+        assert_eq!(f.url, "https://windows.php.net/downloads/releases/php-8.4.28-1-Win32-vs17-x64.zip", "the thread-safe x64 build");
+        assert_eq!(f.sha256.as_deref(), Some("x648.4.28-1"));
+        assert_eq!(f.label.as_deref(), Some("Rebuild with newer libraries"));
+        assert_eq!(found[0].label, None);
+        assert!(found[0].url.ends_with("-vs18-x64.zip"), "a new compiler needs no manifest change: {}", found[0].url);
+    }
+
+    #[test]
+    fn oldest_compares_as_many_parts_as_it_has() {
+        let src = Source { oldest: Some("8.1".into()), ..Source::default() };
+        assert!(src.too_old("8.0.30") && src.too_old("7.4.33") && src.too_old("8"));
+        assert!(!src.too_old("8.1.0") && !src.too_old("8.1.34") && !src.too_old("9.0.0") && !src.too_old("8.10.1"));
+        assert!(!Source::default().too_old("1.0"));
     }
 
     // MariaDB's source only covers Windows and x64 Linux (macOS uses LampRabit's builds).

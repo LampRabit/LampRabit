@@ -12,15 +12,27 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    config::Settings,
+    config::{BoundLine, ServiceBinding, Settings},
     error::{Error, Result},
     layout::Layout,
-    manifest::{self, Adapter, Ctx, Kind, Manifest},
+    manifest::{self, Adapter, Binding, Ctx, Kind, Manifest},
 };
 
 /// A framework as manifests name it: "Next.js" is nextjs, "Spring Boot" springboot.
 pub fn framework_key(name: &str) -> String {
     name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase()
+}
+
+/// A framework's adapter: by its name ("Spring Boot"), or by a template's id with its last
+/// parts dropped until one matches (`spring-boot-gradle` is `spring-boot`, springboot).
+fn adapter_for<'a>(b: &'a Binding, framework: &str) -> Option<&'a Adapter> {
+    let mut name = framework;
+    loop {
+        if let Some(a) = b.frameworks.get(&framework_key(name)) {
+            return Some(a);
+        }
+        name = name.rsplit_once('-')?.0;
+    }
 }
 
 /// An S3 bucket name for a project: lowercase letters, digits and dashes, 3 to 63 long.
@@ -57,6 +69,16 @@ pub struct Offer {
     /// Packages added with it ("composer: laravel/scout"), and PHP extensions turned on.
     pub packages: Vec<String>,
     pub php_extensions: Vec<String>,
+    /// Connected from LampRabit, so Disconnect can put the lines back.
+    pub connected: bool,
+    /// Code for the project's own files, shown to copy (never written).
+    pub snippet: Option<SnippetOut>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SnippetOut {
+    pub file: String,
+    pub text: String,
 }
 
 /// Variable names a .env-style text sets or leaves commented out (`# REDIS_HOST=`).
@@ -70,6 +92,13 @@ pub fn names(text: &str) -> Vec<String> {
             (!k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then(|| k.to_string())
         })
         .collect()
+}
+
+/// A line's variable name, whether it's set or commented out.
+fn key_of(line: &str) -> Option<&str> {
+    let bare = line.trim_start().trim_start_matches('#').trim_start();
+    let bare = bare.strip_prefix("export ").unwrap_or(bare);
+    bare.split_once('=').map(|(k, _)| k.trim())
 }
 
 /// A variable's value in a .env-style text, quotes taken off.
@@ -92,9 +121,14 @@ fn bindable() -> Vec<&'static Manifest> {
     manifest::built_ins().iter().chain(manifest::extras()).filter(|m| m.kind == Kind::Service && m.binding.is_some()).collect()
 }
 
-fn render(m: &Manifest, settings: &Settings, layout: &Layout, project: &str, pairs: impl Iterator<Item = (String, String)>) -> Result<Vec<(String, String)>> {
+fn context<'a>(m: &'a Manifest, settings: &'a Settings, layout: &'a Layout, project: &str) -> Ctx<'a> {
     let mut ctx = Ctx::any(m, settings, layout);
     ctx.set("project", bucket_name(project));
+    ctx
+}
+
+fn render(m: &Manifest, settings: &Settings, layout: &Layout, project: &str, pairs: impl Iterator<Item = (String, String)>) -> Result<Vec<(String, String)>> {
+    let ctx = context(m, settings, layout, project);
     let mut out: Vec<(String, String)> = Vec::new();
     for (k, v) in pairs {
         let v = ctx.render(&v)?;
@@ -116,7 +150,7 @@ type Prepared = (PathBuf, Vec<(String, String)>, Adapter, &'static Manifest);
 /// project's framework has no adapter and its files name none of the service's variables.
 fn plan(m: &Manifest, settings: &Settings, layout: &Layout, project: &str, framework: Option<&str>, dir: Option<&Path>) -> Result<Option<Plan>> {
     let Some(b) = &m.binding else { return Ok(None) };
-    let adapter = framework.and_then(|f| b.frameworks.get(&framework_key(f))).cloned();
+    let adapter = framework.and_then(|f| adapter_for(b, f)).cloned();
     let present = dir.map(|d| names(&env_texts(d))).unwrap_or_default();
     let named: Vec<(String, String)> = b.keys.iter().filter(|(k, _)| present.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
     if adapter.is_none() && named.is_empty() {
@@ -136,8 +170,17 @@ pub fn offers(settings: &Settings, layout: &Layout, project: &str, framework: Op
         let Ok(Some((file, lines, adapter, named))) = plan(m, settings, layout, project, framework, dir) else { continue };
         let b = m.binding.as_ref().expect("bindable");
         let current = dir.and_then(|d| std::fs::read_to_string(d.join(&file)).ok());
-        let bound = !lines.is_empty() && current.as_deref().is_some_and(|t| lines.iter().all(|(k, v)| value_of(t, k).as_deref() == Some(v.as_str())));
-        let packages = adapter.composer.iter().map(|p| format!("composer: {p}")).chain(adapter.npm.iter().map(|p| format!("npm: {p}"))).collect();
+        let connected = recorded(settings, project, &m.id).is_some();
+        // A service with nothing to write (WordPress's snippets) counts once it's connected.
+        let bound = if lines.is_empty() { connected } else { current.as_deref().is_some_and(|t| lines.iter().all(|(k, v)| value_of(t, k).as_deref() == Some(v.as_str()))) };
+        let packages = adapter
+            .composer
+            .iter()
+            .map(|p| format!("composer: {p}"))
+            .chain(adapter.npm.iter().map(|p| format!("npm: {p}")))
+            .chain(adapter.pip.iter().map(|p| format!("pip: {p}")))
+            .collect();
+        let snippet = adapter.snippet.as_ref().and_then(|sn| Some(SnippetOut { file: sn.file.clone(), text: context(m, settings, layout, project).render(&sn.text).ok()? }));
         out.push(Offer {
             service: m.id.clone(),
             name: m.name.clone(),
@@ -151,6 +194,8 @@ pub fn offers(settings: &Settings, layout: &Layout, project: &str, framework: Op
             lines,
             packages,
             php_extensions: adapter.php_extensions.clone(),
+            connected,
+            snippet,
         });
     }
     out
@@ -164,8 +209,14 @@ pub fn prepare(settings: &Settings, layout: &Layout, project: &str, framework: O
     Ok((dir.join(file), lines, adapter, m))
 }
 
+/// What LampRabit recorded when it connected `service` to the project.
+pub fn recorded<'a>(settings: &'a Settings, project: &str, service: &str) -> Option<&'a ServiceBinding> {
+    settings.sites.get(project)?.bindings.iter().find(|b| b.service == service)
+}
+
 /// Writes the lines, starting a missing .env from .env.example (a fresh clone has none).
-pub fn write(dir: &Path, file: &Path, lines: &[(String, String)]) -> Result<()> {
+/// Returns each line as it was before (after that copy), for Disconnect.
+pub fn write(dir: &Path, file: &Path, lines: &[(String, String)]) -> Result<Vec<BoundLine>> {
     if !file.exists() && file.file_name().is_some_and(|n| n == ".env") {
         for example in [".env.example", ".env.dist", ".env.sample"] {
             if dir.join(example).is_file() {
@@ -174,7 +225,70 @@ pub fn write(dir: &Path, file: &Path, lines: &[(String, String)]) -> Result<()> 
             }
         }
     }
-    crate::projects::set_env(file, lines)
+    if lines.is_empty() {
+        return Ok(Vec::new());
+    }
+    let before = std::fs::read_to_string(file).unwrap_or_default();
+    // set_env changes the first line naming the key, set or commented out: that's the one.
+    let bound = lines.iter().map(|(k, v)| BoundLine { key: k.clone(), value: v.clone(), previous: before.lines().find(|l| key_of(l) == Some(k)).map(str::to_string) }).collect();
+    crate::projects::set_env(file, lines)?;
+    Ok(bound)
+}
+
+/// The record after connecting again: a line recorded before keeps its first "before", so
+/// Disconnect goes back to the project's own value, not to LampRabit's earlier one.
+pub fn merge(old: Option<&ServiceBinding>, service: &str, file: &str, new: Vec<BoundLine>) -> ServiceBinding {
+    let lines = new
+        .into_iter()
+        .map(|mut l| {
+            if let Some(o) = old.filter(|o| o.file == file).and_then(|o| o.lines.iter().find(|o| o.key == l.key)) {
+                l.previous = o.previous.clone();
+            }
+            l
+        })
+        .collect();
+    ServiceBinding { service: service.to_string(), file: file.to_string(), lines }
+}
+
+/// Puts back what connecting changed: each line that still has LampRabit's value gets its
+/// old text again (or goes, if the file didn't have it). Lines changed since are kept, and
+/// their names returned.
+pub fn unwrite(dir: &Path, record: &ServiceBinding) -> Result<Vec<String>> {
+    let file = dir.join(&record.file);
+    let Ok(text) = std::fs::read_to_string(&file) else { return Ok(Vec::new()) };
+    let mut lines: Vec<Option<String>> = text.lines().map(|l| Some(l.to_string())).collect();
+    let mut kept = Vec::new();
+    for b in &record.lines {
+        let at = lines.iter().position(|l| l.as_deref().is_some_and(|l| key_of(l) == Some(&b.key)));
+        let ours = at.and_then(|i| lines[i].as_deref()).is_some_and(|l| !l.trim_start().starts_with('#') && value_of(l, &b.key).as_deref() == Some(b.value.as_str()));
+        match (at, ours) {
+            (Some(i), true) => lines[i] = b.previous.clone(),
+            (Some(_), false) => kept.push(b.key.clone()),
+            (None, _) => {}
+        }
+    }
+    let out: Vec<String> = lines.into_iter().flatten().collect();
+    std::fs::write(&file, if out.is_empty() { String::new() } else { out.join("\n") + "\n" })?;
+    Ok(kept)
+}
+
+/// The project's .env, for the processes LampRabit starts when the project's framework
+/// doesn't read it itself (Django, Flask, FastAPI, Spring Boot): that's where Connect puts
+/// their lines. PHP and Node frameworks read .env on their own, some again on every change,
+/// so a copy in their environment would hide later edits.
+pub fn process_env(dir: &Path) -> Vec<(String, String)> {
+    use crate::sites::Language;
+    if !matches!(crate::sites::language(dir), Language::Python | Language::Java) {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read_to_string(dir.join(".env")) else { return Vec::new() };
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| {
+            let k = key_of(l)?;
+            (!k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then(|| (k.to_string(), value_of(l, k).unwrap_or_default()))
+        })
+        .collect()
 }
 
 // ---- S3 buckets ---------------------------------------------------------------------------
@@ -250,6 +364,46 @@ pub async fn create_bucket(client: &reqwest::Client, port: u16, access: &str, se
     Err(Error::msg(format!("Couldn't make the bucket {bucket} on port {port}: {last}")))
 }
 
+// ---- RabbitMQ virtual hosts --------------------------------------------------------------
+
+/// Makes the project's virtual host through RabbitMQ's management API and lets `user` use
+/// it; one that's already there is fine. The management plugin answers a while after the
+/// broker starts, so it's asked for up to half a minute.
+pub async fn create_vhost(client: &reqwest::Client, port: u16, user: &str, password: &str, vhost: &str) -> Result<()> {
+    let base = format!("http://127.0.0.1:{port}/api");
+    let mut last = String::new();
+    for attempt in 0..60 {
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        match client.put(format!("{base}/vhosts/{vhost}")).basic_auth(user, Some(password)).json(&serde_json::json!({})).send().await {
+            Ok(r) if r.status().is_success() => {
+                let r = client
+                    .put(format!("{base}/permissions/{vhost}/{user}"))
+                    .basic_auth(user, Some(password))
+                    .json(&serde_json::json!({"configure": ".*", "write": ".*", "read": ".*"}))
+                    .send()
+                    .await
+                    .map_err(|e| Error::msg(e.to_string()))?;
+                if r.status().is_success() {
+                    return Ok(());
+                }
+                last = format!("{}: {}", r.status(), r.text().await.unwrap_or_default());
+                break;
+            }
+            Ok(r) => {
+                let status = r.status();
+                last = format!("{status}: {}", r.text().await.unwrap_or_default().chars().take(300).collect::<String>());
+                if status.as_u16() == 401 {
+                    break;
+                }
+            }
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(Error::msg(format!("Couldn't make the virtual host {vhost} on RabbitMQ's management port {port}: {last}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +463,95 @@ mod tests {
         let (file, lines, _, _) = prepare(&settings, &layout, "shop", None, &dir, "redis").unwrap();
         write(&dir, &file, &lines).unwrap();
         assert!(offers(&settings, &layout, "shop", None, Some(&dir)).iter().find(|o| o.service == "redis").unwrap().bound);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lamprabit-binding-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn disconnect_puts_every_line_back() {
+        let dir = scratch("undo");
+        let env = dir.join(".env");
+        let original = "APP_NAME=Shop\nREDIS_HOST=10.0.0.5\n# REDIS_PORT=6380\nCACHE_STORE=file\n";
+        std::fs::write(&env, original).unwrap();
+        let written = write(&dir, &env, &pairs(&[("REDIS_HOST", "127.0.0.1"), ("REDIS_PORT", "6379"), ("REDIS_URL", "redis://127.0.0.1:6379")])).unwrap();
+        let record = merge(None, "redis", ".env", written);
+        let now = std::fs::read_to_string(&env).unwrap();
+        assert!(now.contains("REDIS_HOST=127.0.0.1") && now.contains("\nREDIS_PORT=6379") && now.contains("REDIS_URL=redis://127.0.0.1:6379"), "{now}");
+        assert!(unwrite(&dir, &record).unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&env).unwrap(), original, "the commented line comes back commented, the new one goes");
+
+        // A value changed after connecting is the user's now: it stays, and is named.
+        let written = write(&dir, &env, &pairs(&[("REDIS_HOST", "127.0.0.1"), ("CACHE_STORE", "redis")])).unwrap();
+        let record = merge(None, "redis", ".env", written);
+        crate::projects::set_env(&env, &pairs(&[("CACHE_STORE", "database")])).unwrap();
+        assert_eq!(unwrite(&dir, &record).unwrap(), ["CACHE_STORE"]);
+        let now = std::fs::read_to_string(&env).unwrap();
+        assert!(now.contains("REDIS_HOST=10.0.0.5") && now.contains("CACHE_STORE=database"), "{now}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn connecting_twice_remembers_the_first_value() {
+        let dir = scratch("twice");
+        let env = dir.join(".env");
+        std::fs::write(&env, "MAIL_HOST=smtp.example.com\n").unwrap();
+        let first = merge(None, "mailpit", ".env", write(&dir, &env, &pairs(&[("MAIL_HOST", "127.0.0.1")])).unwrap());
+        let again = merge(Some(&first), "mailpit", ".env", write(&dir, &env, &pairs(&[("MAIL_HOST", "127.0.0.1")])).unwrap());
+        assert_eq!(again.lines[0].previous.as_deref(), Some("MAIL_HOST=smtp.example.com"));
+        unwrite(&dir, &again).unwrap();
+        assert_eq!(std::fs::read_to_string(&env).unwrap(), "MAIL_HOST=smtp.example.com\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn templates_python_spring_and_wordpress_get_their_adapters() {
+        let _list = manifest::lock_extras();
+        let settings = Settings::default();
+        let layout = Layout::new(std::env::temp_dir().join("lamprabit-binding-test"));
+        let ids = |framework: &str| offers(&settings, &layout, "My Shop", Some(framework), None).into_iter().map(|o| o.service).collect::<Vec<_>>();
+        for template in ["spring-boot", "spring-boot-gradle", "Spring Boot"] {
+            let list = ids(template);
+            for s in ["redis", "mailpit", "rustfs", "rabbitmq"] {
+                assert!(list.contains(&s.to_string()), "{template}: {s} missing from {list:?}");
+            }
+        }
+        for template in ["django", "flask", "fastapi"] {
+            assert!(["redis", "mailpit", "minio", "meilisearch", "rabbitmq"].iter().all(|s| ids(template).contains(&s.to_string())), "{template}: {:?}", ids(template));
+        }
+        let django = offers(&settings, &layout, "My Shop", Some("Django"), None);
+        let redis = django.iter().find(|o| o.service == "redis").unwrap();
+        let snippet = redis.snippet.as_ref().expect("Django's CACHES");
+        assert_eq!(snippet.file, "settings.py");
+        assert!(snippet.text.contains(&format!("redis://127.0.0.1:{}", settings.ports.service("redis.redis"))) && snippet.text.contains("\"KEY_PREFIX\": \"my-shop\""), "{}", snippet.text);
+        assert!(redis.packages.contains(&"pip: redis".to_string()));
+        let rabbit = offers(&settings, &layout, "My Shop", Some("Spring Boot"), None).into_iter().find(|o| o.service == "rabbitmq").unwrap();
+        assert!(rabbit.lines.contains(&("SPRING_RABBITMQ_VIRTUAL_HOST".to_string(), "my-shop".to_string())), "{:?}", rabbit.lines);
+        // WordPress: nothing to write, only wp-config.php's constants to copy.
+        let wp = offers(&settings, &layout, "blog", Some("WordPress"), None).into_iter().find(|o| o.service == "redis").unwrap();
+        assert!(wp.lines.is_empty() && !wp.bound && wp.snippet.as_ref().is_some_and(|s| s.file == "wp-config.php" && s.text.contains("WP_REDIS_PORT")));
+        assert!(!ids("WordPress").contains(&"mailpit".to_string()), "PHP's mail() goes to Mailpit already");
+        // Laravel's keys are kept apart from other Laravel projects on the same Redis.
+        let laravel = offers(&settings, &layout, "My Shop", Some("Laravel"), None).into_iter().find(|o| o.service == "redis").unwrap();
+        assert!(laravel.lines.contains(&("REDIS_PREFIX".to_string(), "my-shop_database_".to_string())), "{:?}", laravel.lines);
+    }
+
+    #[test]
+    fn python_and_java_projects_get_their_env_in_the_process() {
+        let dir = scratch("procenv");
+        std::fs::write(dir.join(".env"), "REDIS_URL=\"redis://127.0.0.1:6379\"\n# EMAIL_HOST=x\nexport DEBUG=1\n").unwrap();
+        assert!(process_env(&dir).is_empty(), "not a Python or Java project");
+        std::fs::write(dir.join("manage.py"), "").unwrap();
+        assert_eq!(process_env(&dir), pairs(&[("REDIS_URL", "redis://127.0.0.1:6379"), ("DEBUG", "1")]));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

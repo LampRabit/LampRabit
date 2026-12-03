@@ -1,6 +1,6 @@
 # One-click service binding to projects
 
-**Now phase 29** ([../active/phase-29-service-binding.md](../active/phase-29-service-binding.md)), started 2026-11-27: offered at create and clone, connected from the Overview.
+**Built as phase 29** ([../completed/phase-29-service-binding.md](../completed/phase-29-service-binding.md)), 2026-11-27 to 2026-11-29: offered at create and clone, connected and disconnected from the Overview. Follow-ups are listed at the end of that file.
 
 Home: Projects. Source: [spec](../source-specs/2026-11-21-feature-context.md) "Feature 9". Status: **partly built**. Size: L.
 

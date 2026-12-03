@@ -71,3 +71,32 @@ binding:
     nuxt: *node
     nestjs: *node
     express: *node
+    django:
+      env: { EMAIL_HOST: 127.0.0.1, EMAIL_PORT: "{{port.smtp}}" }
+      snippet:
+        file: settings.py
+        text: |
+          import os
+
+          EMAIL_HOST = os.environ.get("EMAIL_HOST", "127.0.0.1")
+          EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "{{port.smtp}}"))
+    flask: &python
+      env: { SMTP_HOST: 127.0.0.1, SMTP_PORT: "{{port.smtp}}" }
+      snippet:
+        file: app.py
+        text: |
+          import os
+          import smtplib
+
+          smtp = smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ["SMTP_PORT"]))
+    fastapi: *python
+    springboot:
+      env: { SPRING_MAIL_HOST: 127.0.0.1, SPRING_MAIL_PORT: "{{port.smtp}}" }
+      snippet:
+        file: pom.xml
+        text: |
+          <!-- Gradle: implementation 'org.springframework.boot:spring-boot-starter-mail' -->
+          <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+          </dependency>

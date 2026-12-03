@@ -831,6 +831,7 @@ pub fn run() {
             project_service_offers,
             template_service_offers,
             bind_project_service,
+            unbind_project_service,
             get_settings,
             save_settings,
             env_paths,

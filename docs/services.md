@@ -76,6 +76,7 @@ A source is GitHub, npm, a vendor's JSON API (`json`) or a web page (`page`):
 | `npm` | A package on npm's registry: its latest version's tarball, checked against npm's SHA-512 (`checksum: npm`). |
 | `versions` | Which versions are offered. `latest` (the default) is the release GitHub marks as latest. `newest` is the newest recent release that has this platform's file, for projects that sometimes ship a release without one platform's build. `per-major` is the newest release of each major version from `min` on (PostgreSQL 14–18). `per-line` is the newest patch of each `major.minor` line, the `keep` newest lines (4 by default). `newest-tag` is the newest `x.y.z` tag, for projects that tag on GitHub but publish elsewhere. Drafts and pre-releases are skipped. |
 | `min`, `keep` | For `per-major` and `per-line`: the oldest major offered, and how many majors or lines (`per-line` keeps 4 unless told, `per-major` every one from `min`). |
+| `oldest` | The oldest version offered, with any `versions` strategy, compared on as many parts as it has: `oldest: "8.1"` offers PHP 8.1.x and newer and leaves out 8.0 and 7.4, which windows.php.net still lists. |
 | `skip` | Versions never offered (`json` and `page` sources), for a release published broken upstream; the next one down is offered instead. Give the source every release (`items: releases.*` for PyPI) so there is one to fall back to. |
 | `prefix` | Text before the version, dropped; releases without it are skipped. For GitHub tags (Bun's `bun-v1.2.3`: `prefix: bun-`) and `json` versions (Go's `go1.25.4`: `prefix: go`). Build metadata after `+` is never part of a version (Java's `21.0.5+11` is `21.0.5`). |
 | `tags` | Only tags ending with one of these suffixes, which the version drops; the value is the label shown next to it: `{ -lts: LTS, -stable: Stable }`. |
@@ -118,11 +119,12 @@ source:
   min: 7
 ```
 
+- `files: "*"` takes the item's own fields as its files, and `files` may name an object as well as a list; then `@key` in `file` is each file's key. PHP's Windows builds are keyed by name (`"ts-vs17-x64": {"zip": {"path", "sha256"}}`), so `file: { "@key": "ts-*-x64" }` picks the thread-safe x64 build whichever compiler made it.
 - `then: { url: ".../{item.release_id}/latest/", items: "releases.*" }` makes one more request per item (MariaDB lists its series first, then each one's latest release); the first request's item is then `parent` (`parent.release_support_type`).
 - Without `items`, the answer is one release (PyPI's `info.version`).
 - `version_match` is a regular expression with a `version` group, for a version written into a value: Python's builds are files in one GitHub release (`version: name`, `version_match: '^cpython-(?P<version>\d+\.\d+\.\d+)\+'`); a value it doesn't match isn't a release. Hashes written `sha256:<hex>` (GitHub's `digest`) are read as the hex. A `json` source over `https://api.github.com/` sends `GITHUB_TOKEN` when it's set.
 - Templates (`download`, hashes, labels, filter values) can use `{version}`, `{major}`, `{line}` (`8.4` of 8.4.7), `{key}` (an item's key when the list was an object; `@key` in a path), `{asset}` (the platform's file from `assets`), `{item.<path>}` (`{item}` alone for a list of plain values, like Adoptium's release lines), `{parent.<path>}`, `{file.<path>}` and `{var.<name>}`. Paths are dotted (`archive.url`, `urls.0.digests.sha256`).
-- `label` is a template, or `{ from: <path>, map: { value: label }, else: <label> }`; without `else` the value itself is shown.
+- `label` is a template, or `{ from: <path>, map: { value: label }, else: <label> }`; without `else` the value itself is shown. A `map` key with `*` matches like `where` (`"*-*": Rebuild with newer libraries` for PHP's `8.4.27-1`); exact keys are tried first.
 
 #### A web page: `page`
 
@@ -450,6 +452,8 @@ ui: { domain: n8n, port: http }
 
 A service with `binding` is offered to projects besides their database: in New Project (one per role, installed first when missing), and on a project's Overview, where a cloned project sees the services its `.env.example` names. Connecting one starts it, makes what the project needs (`creates`), turns on PHP extensions, writes the `.env` lines and adds the client packages in the project's task log.
 
+LampRabit only ever edits `.env` files. Code the project's own files need (Django's `CACHES`, a Maven dependency, WordPress's `wp-config.php` constants) is a `snippet`, shown on the Overview to copy. **Disconnect** puts back every line connecting changed, exactly as it was (a commented-out line comes back commented out); a line you changed since is kept. The service, its bucket or virtual host, and the packages stay. Django, Flask, FastAPI and Spring Boot don't read `.env` themselves, so LampRabit passes a Python or Java project's `.env` to the dev server and processes it starts for it.
+
 ```yaml
 binding:
   role: cache                       # one service per role in a project
@@ -472,10 +476,10 @@ binding:
 | `role` | `cache`, `mail`, `storage`, `search`, `queue`…: a project uses one service per role (RustFS or MinIO for storage). |
 | `label` | The role in words, where it's offered. |
 | `keys` | Each variable name apps use for the service, with its value. A project's `.env` (or `.env.example`, `.env.dist`) names the ones it reads, and only those are filled in: nothing unknown is added. |
-| `frameworks` | By framework, as LampRabit names it lowercase without punctuation (`laravel`, `symfony`, `nextjs`, `nestjs`, `nuxt`, `express`; a template's id for New Project). `env` lines are always written; `file` is the file (`.env` by default, a `.env*` in the project's folder); `php_extensions` are turned on for the project's PHP; `composer` and `npm` packages are added when the project doesn't have them. |
-| `creates` | `s3_bucket`: a bucket named after the project, made through the service's S3 API with its `connection` keys (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). |
+| `frameworks` | By framework, as LampRabit names it lowercase without punctuation (`laravel`, `symfony`, `nextjs`, `nestjs`, `nuxt`, `express`, `django`, `flask`, `fastapi`, `springboot`, `wordpress`). For New Project it's the template's id, with trailing `-parts` dropped until one matches (`spring-boot-gradle` uses `springboot`). `env` lines are always written; `file` is the file (`.env` by default, a `.env*` in the project's folder); `php_extensions` are turned on for the project's PHP; `composer`, `npm` and `pip` packages are added when the project doesn't have them (`pip` through the project's uv, Poetry or pip); `snippet: { file, text }` is code shown to copy, never written. |
+| `creates` | `s3_bucket`: a bucket named after the project, made through the service's S3 API with its `connection` keys (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). `rabbitmq_vhost`: a virtual host named after the project, made through the management API (the `management` port) as the binding's `RABBITMQ_USER`, who gets full rights on it. |
 
-`{{project}}` is the project's name as a bucket name (lowercase letters, digits and dashes). A missing `.env` starts as a copy of `.env.example`. A service is offered when its framework has an adapter, or when the project's files name one of its `keys`.
+`{{project}}` is the project's name as a bucket name (lowercase letters, digits and dashes); use it to keep projects apart on a shared service (Laravel's `REDIS_PREFIX`, `CACHE_PREFIX` and `SCOUT_PREFIX`, a RabbitMQ virtual host). A missing `.env` starts as a copy of `.env.example`. A service is offered when its framework has an adapter, or when the project's files name one of its `keys`.
 
 ### A database client: `connects`
 

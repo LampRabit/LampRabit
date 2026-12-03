@@ -271,7 +271,7 @@
         "id": "php",
         "label": "PHP",
         "blurb": "Runs your code",
-        "source": "Thread-safe builds from windows.php.net",
+        "source": "Thread-safe builds from windows.php.net (SHA-256 checked)",
         "unavailable": null,
         "needs": [],
         "suggests": [
@@ -281,8 +281,14 @@
         "local": false,
         "uiPort": null,
         "open": null,
-        "keywords": [],
-        "docs": null
+        "keywords": [
+          "laravel",
+          "symfony",
+          "wordpress",
+          "php-fpm",
+          "extensions"
+        ],
+        "docs": "https://www.php.net/docs.php"
       },
       {
         "id": "mariadb",

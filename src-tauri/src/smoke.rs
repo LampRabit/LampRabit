@@ -275,6 +275,17 @@ pub async fn run(app: AppHandle, options: Options) -> i32 {
         state.apps.stop_all().await;
     }
 
+    // Services connected to a project and disconnected again (phase 29).
+    let bindable: Vec<ServiceKind> = [ServiceKind::Redis, ServiceKind::Rustfs, ServiceKind::Minio, ServiceKind::Rabbitmq].into_iter().filter(|k| kinds.contains(k)).collect();
+    if !bindable.is_empty() {
+        let started = Instant::now();
+        let outcome = service_binding(&app, &bindable).await;
+        for &kind in &bindable {
+            let _ = crate::stop_service(app.clone(), app.state::<AppState>(), kind).await;
+        }
+        report.add("services connected to a project".into(), started, outcome);
+    }
+
     // The command line and MCP, through the control channel as `lamprabit` uses it.
     let started = Instant::now();
     let outcome = command_line(&app, installed.contains(&Runtime::Php)).await;
@@ -486,6 +497,58 @@ async fn fetch(app: &AppHandle, port: u16, host: &str) -> String {
 /// A project with extra domains and processes: admin.<project> serves a folder, api.<project>
 /// goes to a process (PHP's built-in server), a worker runs without a port, and a process
 /// that always exits has to give up after a few restarts.
+/// A cloned project whose .env.example names Redis, S3 and AMQP variables: each service is
+/// connected the way the Overview's Connect does it (started, its bucket or virtual host
+/// made, the lines written), a Python project's processes get those lines, and Disconnect
+/// puts .env back exactly as it was.
+async fn service_binding(app: &AppHandle, kinds: &[ServiceKind]) -> std::result::Result<String, Outcome> {
+    let state = app.state::<AppState>();
+    let name = "smoke-bind";
+    let (_, layout) = state.snapshot().await;
+    let dir = layout.www().join(name);
+    std::fs::create_dir_all(&dir).map_err(Error::from)?;
+    // requirements.txt makes it a Python project without a framework, so only the names
+    // count and nothing is installed into it.
+    std::fs::write(dir.join("requirements.txt"), "requests\n").map_err(Error::from)?;
+    let example = "APP_NAME=smoke\nREDIS_URL=\n# AWS_BUCKET=\nAMQP_URL=\n";
+    std::fs::write(dir.join(".env.example"), example).map_err(Error::from)?;
+    let mut done = Vec::new();
+    for &kind in kinds {
+        let id = kind.id().to_string();
+        let lines = crate::bind_project_service(app.clone(), state.clone(), name.into(), id.clone()).await.map_err(|e| Outcome::Failed(format!("connecting {id}: {e}")))?;
+        let env = std::fs::read_to_string(dir.join(".env")).map_err(Error::from)?;
+        for line in &lines {
+            if !env.lines().any(|l| l == line) {
+                return Err(Outcome::Failed(format!("{id}: .env lacks {line}:\n{env}")));
+            }
+        }
+        match kind {
+            ServiceKind::Rabbitmq => {
+                let (settings, _) = state.snapshot().await;
+                let port = settings.ports.service("rabbitmq.management");
+                let vhost = crate::binding::bucket_name(name);
+                let r = state.http.get(format!("http://127.0.0.1:{port}/api/vhosts/{vhost}")).basic_auth("guest", Some("guest")).send().await.map_err(|e| Outcome::Failed(e.to_string()))?;
+                if !r.status().is_success() {
+                    return Err(Outcome::Failed(format!("RabbitMQ has no virtual host {vhost}: {}", r.status())));
+                }
+                done.push(format!("rabbitmq: vhost {vhost}"));
+            }
+            ServiceKind::Rustfs | ServiceKind::Minio => done.push(format!("{id}: bucket {}", crate::binding::bucket_name(name))),
+            _ => done.push(format!("{id}: {} line(s)", lines.len())),
+        }
+        let passed = crate::binding::process_env(&dir);
+        if let Some(line) = lines.first().and_then(|l| l.split_once('=')).filter(|(k, v)| !passed.iter().any(|(pk, pv)| pk == k && pv == v)) {
+            return Err(Outcome::Failed(format!("a Python project's processes don't get {}={}", line.0, line.1)));
+        }
+        let kept = crate::unbind_project_service(app.clone(), state.clone(), name.into(), id.clone()).await.map_err(|e| Outcome::Failed(format!("disconnecting {id}: {e}")))?;
+        let back = std::fs::read_to_string(dir.join(".env")).map_err(Error::from)?;
+        if !kept.is_empty() || back != example {
+            return Err(Outcome::Failed(format!("disconnecting {id} left .env as\n{back}(kept {kept:?})")));
+        }
+    }
+    Ok(format!("{}; .env back as it was after each", done.join(", ")))
+}
+
 async fn project(app: &AppHandle, web: ServiceKind) -> std::result::Result<String, Outcome> {
     let state = app.state::<AppState>();
     let name = "smoke-site";

@@ -257,8 +257,6 @@ impl Runtime {
             return m.marker();
         }
         match self {
-            Self::Php if cfg!(windows) => PathBuf::from(exe("php")),
-            Self::Php => PathBuf::from("php-fpm"),
             Self::Ngrok => PathBuf::from(exe("ngrok")),
             // Services: from their manifest, above.
             _ => PathBuf::new(),
@@ -369,7 +367,6 @@ async fn fetch_available(client: &reqwest::Client, runtime: Runtime) -> Result<V
     let mut releases = match runtime {
         // Services whose manifest says where their releases are (src-tauri/services/).
         _ if crate::manifest::get(runtime.id()).is_some() => manifest_releases(client, runtime).await?,
-        Runtime::Php => php_releases(client).await?,
         Runtime::Ngrok => ngrok_releases(),
         _ => return Err(unsupported(runtime.id())),
     };
@@ -436,53 +433,6 @@ async fn own_builds(client: &reqwest::Client, runtime: Runtime) -> Result<Vec<Re
 }
 
 /// windows.php.net lists the newest patch release of every branch, with checksums.
-async fn php_releases(client: &reqwest::Client) -> Result<Vec<Release>> {
-    if !cfg!(windows) {
-        return own_builds(client, Runtime::Php).await;
-    }
-    const BASE: &str = "https://windows.php.net/downloads/releases/";
-    let json: Value = client
-        .get(format!("{BASE}releases.json"))
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(http)?
-        .json()
-        .await
-        .map_err(http)?;
-
-    let mut out = Vec::new();
-    for branch in json.as_object().into_iter().flat_map(|o| o.values()) {
-        let Some(version) = branch["version"].as_str() else { continue };
-        // Older branches are end-of-life and have known incompatibilities with current Apache builds.
-        if version_key(version) < vec![8, 1] {
-            continue;
-        }
-        // Thread-safe x64 build, required by mod_php.
-        let Some(build) = branch
-            .as_object()
-            .and_then(|o| o.iter().find(|(k, _)| k.starts_with("ts-") && k.ends_with("-x64")))
-            .map(|(_, v)| v)
-        else {
-            continue;
-        };
-        let Some(path) = build["zip"]["path"].as_str() else { continue };
-        out.push(Release {
-            runtime: Runtime::Php,
-            version: version.to_string(),
-            url: format!("{BASE}{path}"),
-            sha256: build["zip"]["sha256"].as_str().map(str::to_string),
-            sha512: None,
-            md5: None,
-            sha3_256: None,
-            archive: Archive::Zip,
-            // "8.4.27-1": the same PHP release rebuilt by windows.php.net (newer libraries).
-            label: version.split_once('-').map(|(base, _)| format!("Rebuild of {base}")),
-        });
-    }
-    Ok(out)
-}
-
 async fn get_json(client: &reqwest::Client, url: &str) -> Result<Value> {
     let mut request = client.get(url);
     // GitHub's API wants its own media type (other hosts, npm's registry for one, refuse

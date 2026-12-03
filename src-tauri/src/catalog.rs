@@ -141,17 +141,11 @@ fn info(runtime: Runtime) -> RuntimeInfo {
             docs: m.docs.as_deref(),
         };
     }
-    let win = cfg!(windows);
-    let unix = |windows: &'static str, other: &'static str| if win { windows } else { other };
+    // Only ngrok is left without a manifest: one unversioned download with no checksum.
     let (label, blurb, source, unavailable): (&str, &str, &str, Option<&str>) = match runtime {
-        Runtime::Php => ("PHP", "Runs your code", unix("Thread-safe builds from windows.php.net", "LampRabit's static builds with common extensions built in, Redis and Memcached clients included"), None),
         Runtime::Ngrok => ("Ngrok", "Public tunnels", "Share sites on a public URL (free account needed)", None),
         // Services: from their manifest, above.
         _ => (runtime.id(), "", "", None),
-    };
-    let suggests: &[&str] = match runtime {
-        Runtime::Php => &["composer"],
-        _ => &[],
     };
     RuntimeInfo {
         id: runtime.id(),
@@ -160,7 +154,7 @@ fn info(runtime: Runtime) -> RuntimeInfo {
         source,
         unavailable,
         needs: needs(runtime, None).into_iter().map(|n| n.runtime).collect(),
-        suggests: suggests.to_vec(),
+        suggests: vec![],
         ports: vec![],
         local: false,
         ui_port: None,

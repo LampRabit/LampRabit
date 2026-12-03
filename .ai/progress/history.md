@@ -4,6 +4,7 @@ One line per milestone, newest first. Details are in the session notes ([../sess
 
 | Date | What happened |
 |---|---|
+| 2026-11-29 | 0.7.0 released as Latest (tag `v0.7.0` on `c306d9e`, PR #26, 15 installers) with the n8n install fix; docs and screenshots merged after it (PR #27). `docs/since-0.7.md` started for the next release. |
 | 2026-11-28 | 0.7.0 readied on `dev-1.0`: version bumped, CHANGELOG written, issue #24 fixed, a code review's findings fixed, Windows smoke 50/50; not tagged or released (the user decides). |
 | 2026-11-21 | AI context moved into `.ai/` with an index; session prompts exported; new feature context (project model, UX principles, Features 1–17) filed into the backlog. |
 | 2026-11-15 | Phase 27 started on `dev-1.0`: service manifests, steps A, B1, B2 (commit `f18e816`). |

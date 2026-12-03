@@ -528,6 +528,12 @@ pub(crate) async fn bind_project_service(app: AppHandle, state: State<'_, AppSta
         let region = Some(get("AWS_DEFAULT_REGION")).filter(|r| !r.is_empty()).unwrap_or_else(|| "us-east-1".into());
         binding::create_bucket(&state.http, port, &get("AWS_ACCESS_KEY_ID"), &get("AWS_SECRET_ACCESS_KEY"), &region, &binding::bucket_name(&name)).await?;
     }
+    if matches!(m.binding.as_ref().and_then(|b| b.creates.as_ref()), Some(manifest::Creates::RabbitmqVhost)) {
+        // The user the project connects as (its RABBITMQ_USER line), guest unless it says otherwise.
+        let key = |k: &str, default: &str| m.binding.as_ref().and_then(|b| b.keys.get(k)).cloned().unwrap_or_else(|| default.to_string());
+        let port = settings.ports.service(&format!("{}.management", m.id));
+        binding::create_vhost(&state.http, port, &key("RABBITMQ_USER", "guest"), &key("RABBITMQ_PASSWORD", "guest"), &binding::bucket_name(&name)).await?;
+    }
     // The PHP the project runs on gets the extensions its client needs; one built into this
     // PHP build isn't in the list and needs nothing.
     let php = site.as_ref().filter(|s| s.language == sites::Language::Php).and_then(|s| s.php.clone().or_else(|| settings.versions.php.clone()));
@@ -542,7 +548,16 @@ pub(crate) async fn bind_project_service(app: AppHandle, state: State<'_, AppSta
             }
         }
     }
-    binding::write(&dir, &file, &lines)?;
+    let written = binding::write(&dir, &file, &lines)?;
+    let relative = file.strip_prefix(&dir).unwrap_or(&file).to_string_lossy().replace('\\', "/");
+    state
+        .update_settings(|s| {
+            let own = s.sites.entry(name.clone()).or_default();
+            let record = binding::merge(own.bindings.iter().find(|b| b.service == m.id), &m.id, &relative, written);
+            own.bindings.retain(|b| b.service != m.id);
+            own.bindings.push(record);
+        })
+        .await?;
     // Packages the project doesn't have yet.
     let composer = std::fs::read_to_string(dir.join("composer.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let missing: Vec<&String> = adapter.composer.iter().filter(|p| composer.as_ref().is_some_and(|c| c["require"].get(p.as_str()).is_none() && c["require-dev"].get(p.as_str()).is_none())).collect();
@@ -557,6 +572,44 @@ pub(crate) async fn bind_project_service(app: AppHandle, state: State<'_, AppSta
         let add = apps::pm_commands(pm, &overrides::fresh_path())?.add;
         state.apps.run_command(&app, &settings, &layout, &name, &format!("Add {}'s packages", m.name), &format!("{add} {}", missing.join(" "))).await?;
     }
+    // Python packages through the project's own manager (uv, Poetry or pip's requirements.txt).
+    if !adapter.pip.is_empty() {
+        let have = ["requirements.txt", "pyproject.toml", "Pipfile"].iter().filter_map(|f| std::fs::read_to_string(dir.join(f)).ok()).collect::<String>().to_lowercase();
+        let missing: Vec<&String> = adapter.pip.iter().filter(|p| !have.contains(&p.to_lowercase())).collect();
+        let manager = deps::managers(&dir).into_iter().find(|m| matches!(m, deps::Manager::Uv | deps::Manager::Poetry | deps::Manager::Pip));
+        if let (false, Some(manager)) = (missing.is_empty(), manager) {
+            let path = apps::Apps::command_path(&settings, &layout, &name);
+            for p in missing {
+                let request = deps::Request { manager, action: deps::Action::Add, package: Some(p.clone()), dev: false, version: None };
+                let plan = deps::plan(&dir, &path, &request)?;
+                deps::apply_edit(&dir, &request)?;
+                state.apps.run_command(&app, &settings, &layout, &name, &format!("Add {}'s packages", m.name), &plan.command).await?;
+            }
+        }
+    }
     logs::system(&app, logs::Level::Info, format!("Connected {name} to {} ({})", m.name, file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()));
     Ok(lines.iter().map(|(k, v)| format!("{k}={v}")).collect())
+}
+
+/// Disconnects a project from a service: the lines connecting wrote go back to what they
+/// were (lines changed since stay). The service, its bucket or virtual host, the packages
+/// and PHP extensions stay too. Returns the names of the lines kept.
+#[tauri::command]
+pub(crate) async fn unbind_project_service(app: AppHandle, state: State<'_, AppState>, name: String, service: String) -> Result<Vec<String>> {
+    let (settings, layout) = state.snapshot().await;
+    let dir = project_dir(&layout, &name)?;
+    let record = binding::recorded(&settings, &name, &service)
+        .cloned()
+        .ok_or_else(|| Error::msg(format!("{name} wasn't connected to {service} from LampRabit, so there's nothing to put back. Edit its .env instead.")))?;
+    let kept = binding::unwrite(&dir, &record)?;
+    state
+        .update_settings(|s| {
+            if let Some(own) = s.sites.get_mut(&name) {
+                own.bindings.retain(|b| b.service != service);
+            }
+        })
+        .await?;
+    let label = manifest::get(&service).map_or(service.clone(), |m| m.name.clone());
+    logs::system(&app, logs::Level::Info, format!("Disconnected {name} from {label} ({})", record.file));
+    Ok(kept)
 }

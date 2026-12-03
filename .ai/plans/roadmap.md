@@ -51,7 +51,7 @@ bin/<runtime>/<version>/   etc/<runtime>/   www/   data/mariadb/   logs/   tmp/ 
 - [x] [**24. Languages: Python, Go, Rust, Java**](completed/phase-24-languages.md) (2026-11-12: runtime, project and template support)
 - [x] [**25. Package managers: npm, pnpm, Yarn, Bun, Deno, pip, conda, uv, Maven, Gradle, Cargo**](completed/phase-25-package-managers.md) (2026-11-14)
 - [x] [**26. Movable environment folder**](completed/phase-26-movable-folder.md) (2026-11-05: the first run asks where the folder goes)
-- [ ] [**27. Pluggable services: every service a YAML manifest, community registry and marketplace**](active/phase-27-pluggable-services.md) (in progress on branch `dev-1.0`, started 2026-11-15)
+- [ ] [**27. Pluggable services: every service a YAML manifest, community registry and marketplace**](active/phase-27-pluggable-services.md) (in progress on branch `dev-1.0`, started 2026-11-15; the marketplace, step D, ships after a stable 1.0)
 - [ ] **Later**: Git workflow builder, deployment checklists
 
 **Order (decided 2026-11-01):** services before everything else: 11 → 15 → 16 → 24 → 25 → 22, then the rest. The numbers stay so older references keep working.
@@ -61,7 +61,7 @@ bin/<runtime>/<version>/   etc/<runtime>/   www/   data/mariadb/   logs/   tmp/ 
 The spec's recommended order, checked against the code. Each item links to its backlog plan; an item becomes a numbered phase (and moves to `active/`) when the user starts it.
 
 1. [Command palette + action registry](active/phase-28-command-palette.md): phase 28, complete 2026-11-24
-- [Services for projects at create and clone](active/phase-29-service-binding.md): phase 29, started 2026-11-27 at the user's request (from the service-binding backlog, ahead of the project model)
+- [Services for projects at create and clone](completed/phase-29-service-binding.md): phase 29, started 2026-11-27 at the user's request (from the service-binding backlog, ahead of the project model), complete 2026-11-29
 2. Service manifests: phase 27, in progress
 3. [Project model: endpoints and kinds](backlog/project-model.md): foundation for everything non-web (partly built)
 4. [Tools tab](backlog/tools-tab-build-list.md) and [dynamic dashboard](backlog/dynamic-dashboard.md)

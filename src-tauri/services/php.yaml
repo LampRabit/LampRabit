@@ -1,0 +1,39 @@
+schema: 1
+id: php
+kind: cli
+name: PHP
+category: languages
+blurb: Runs your code
+origin:
+  - { value: Thread-safe builds from windows.php.net (SHA-256 checked), on: [windows] }
+  - { value: "LampRabit's static builds with common extensions built in, Redis and Memcached clients included" }
+homepage: https://www.php.net
+license: PHP-3.01
+docs: https://www.php.net/docs.php
+keywords: [laravel, symfony, wordpress, php-fpm, extensions]
+
+# The site engine runs PHP (php-cgi workers on Windows, php-fpm elsewhere) and writes its
+# php.ini; this file only says where the versions come from.
+source:
+  - on: [windows]
+    json:
+      # One entry per release line: {"8.4": {"version": "8.4.28", "ts-vs17-x64": {"zip": {path, sha256}}, …}}.
+      url: https://windows.php.net/downloads/releases/releases.json
+      items: "*"
+      version: version
+      # The thread-safe x64 build, whichever Visual Studio built it (vs16, vs17, vs18).
+      files: "*"
+      file: { "@key": "ts-*-x64" }
+      download: "https://windows.php.net/downloads/releases/{file.zip.path}"
+      sha256: "{file.zip.sha256}"
+      # "8.4.27-1": the same PHP release rebuilt by windows.php.net with newer libraries.
+      label: { from: version, map: { "*-*": Rebuild with newer libraries }, else: "" }
+    versions: all
+    # Older lines are end-of-life and have known incompatibilities with current Apache builds.
+    oldest: "8.1"
+    archive: zip
+  - { lamprabit: true }
+binary:
+  - { value: php.exe, on: [windows] }
+  - { value: php-fpm }
+suggests: [composer]

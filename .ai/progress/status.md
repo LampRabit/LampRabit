@@ -1,11 +1,17 @@
 # Current status
 
-Last updated 2026-11-28. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
+Last updated 2026-11-29. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
 
 ## Released
 
-- **0.6.0** is the current stable release, marked Latest on GitHub on 2026-11-14 (tag `v0.6.0` on `main`, PR #23). macOS is supported from this version.
-- Remaining macOS checks by hand: Redis, Memcached, MySQL, folder names with spaces, CA removal, no leftover processes after quitting.
+- **0.7.0** is the current stable release, published as Latest on 2026-11-29 (tag `v0.7.0` on `c306d9e`, PR #26, 15 installers). Its notes are the 0.7.0 section of `CHANGELOG.md`. The docs and screenshots for it were merged afterwards (PR #27, `af3e373`); `main` and `dev-1.0` are level.
+- **Changes since 0.7.0** go in [docs/since-0.7.md](../../docs/since-0.7.md), one user-facing line per feature or fix, in the same session (`since-0.6.md` became the CHANGELOG section and was removed). Nothing has been added since the release yet.
+- Since 0.7.0 on `dev-1.0` (uncommitted): PHP as YAML (phase 27 E7g) and phase 29 complete.
+- Still open from 0.6.0: macOS checks by hand (Redis, Memcached, MySQL, folder names with spaces, CA removal, no leftover processes after quitting).
+
+## Next
+
+PHP moved to YAML on 2026-11-29 (uncommitted); phase 27 has nothing left before 1.0 except ngrok, which stays in Rust, and `scope: project`/adapters, which go with phase 29. The marketplace (step D) waits for a stable 1.0. Also waiting: KarotX 0.2.1 (key-file fallback when there's no keychain), phase 29's next steps (try it in the app, disconnect, more framework adapters), then the roadmap order below.
 
 ## In progress: phase 27, pluggable services (branch `dev-1.0`)
 
@@ -18,7 +24,7 @@ Plan: [../plans/active/phase-27-pluggable-services.md](../plans/active/phase-27-
 | B2. `settings:` options in the Services page | done, committed in `f18e816` |
 | B3. Services without an enum variant (`ServiceKind::Plugin`, `Ports.extra`) | done, commit `981d67d` |
 | C. Local services from a file, `lamprabit service check/try` | done, commit `e2700d6` |
-| D. Registry repo, signed index, marketplace | **later** (the user, 2026-11-21) |
+| D. Registry repo, signed index, marketplace | **after a stable 1.0 release** (the user, 2026-11-29); don't start it before |
 | KarotX bundled as LampRabit's own database client (`connects`) | done 2026-11-21; services file (every local database) 2026-11-22; repo and v0.1.0 release public, installs checked 2026-11-22 |
 | E1–E6: every service (and KarotX) defined only by YAML; only the site engine (`engine:`) stays Rust | done, commits `469dca5`, `6d37942`, `d272dba`, `508bdb0` |
 | E7a keywords/docs/config files, E7b backup hooks (+ smoke round trip, MySQL restore fix) | done, `1325049`, `0785179` |
@@ -26,22 +32,19 @@ Plan: [../plans/active/phase-27-pluggable-services.md](../plans/active/phase-27-
 | E7d Composer, Java, Go, Maven, Gradle, Erlang, cloudflared, Compass, Mongotools, phpMyAdmin, phpRedisAdmin, phpPgAdmin in YAML (the user, 2026-11-26: "continue making the dependencies yamls and make them dynamic too") | done 2026-11-27; Java now offers LTS lines only |
 | E7e Git (MinGit, `.windows.1` tags) and Python (`json` over its GitHub release, `version_match`) in YAML | done 2026-11-27 |
 | E7f SQLite (page `text: true` with SHA3), conda and Rust (installers through `install:` with `env`, `expect`, `remove`; `|backslash` filter) in YAML | done 2026-11-28; real installs checked by the smoke test on Windows |
+| E7g PHP in YAML (`services/php.yaml`; engine: object `files` with `@key`, `oldest`, `*` in label maps) | done 2026-11-29, uncommitted; live catalog and Windows smoke pass |
 | E7 rest: PHP moves to YAML **after the 0.7.0 release**; ngrok **stays in Rust** (one unversioned URL, no checksum) | the user's choices, 2026-11-28 |
 | `scope: project`, connection adapters | **with** Firebase/PocketBase and service binding (the user, 2026-11-26: "start the other things one by one") |
 | Add/Remove a service in the running app (add, install, remove version, remove service) | done: the user tested it 2026-11-26, works; New Project's auto-install also tested and works |
 | macOS through CI (`workflow_dispatch` on `dev-1.0`) | CI passes on macOS, Windows and Linux at `36a5bf2` (2026-11-27). Smoke run at `ab34fc8` failed (macOS hung on a hosts prompt, Linux 6 failures); fixed 2026-11-28, uncommitted, smoke to re-run ([session](../sessions/2026-11-28-smoke-tunnels-hydradb.md)) |
 
-## In progress: phase 29, services for projects at create and clone
+## Done, not released: phase 29, services for projects at create and clone
 
-Plan: [../plans/active/phase-29-service-binding.md](../plans/active/phase-29-service-binding.md). Step 1 built 2026-11-27 (manifest `binding:`, New Project's Services section, Connect on the Overview, S3 buckets); next: try it in the app, then disconnect and more framework adapters.
+[Plan](../plans/completed/phase-29-service-binding.md). Complete 2026-11-29 (uncommitted): Connect and Disconnect (lines restored exactly), snippets to copy, Django/Flask/FastAPI/Spring Boot/WordPress adapters and Laravel RabbitMQ, `.env` passed to Python and Java processes, per-project prefixes and RabbitMQ vhosts. Smoke step passes on Windows. Left: the user clicks through it in the app.
 
-## Next release: 0.7.0 (merged to `main`, tagged, draft release; **not published**)
+## How 0.7.0 shipped (2026-11-29)
 
-2026-11-29: PR #25 merged (`fe0ff16`), `v0.7.0` pushed there, draft release made. Then n8n's install was found broken (`{{ui.url}}`); fixed with a test for every set-up step, not pushed yet. The tag has to move to the fixed commit (ask the user). LampRabit's GitHub pages and downloads 404 for the public and Actions doesn't run: the user is contacting GitHub Support. **Don't publish until the user confirms** ([session](../sessions/2026-11-29-release-n8n.md)).
-
-Checked 2026-11-28 on `dev-1.0` at `a9b7626`: CI green on Windows, macOS and Linux; the full smoke run's only failures (OpenSearch's Java, RabbitMQ's Erlang in CI, Elasticsearch on Intel Macs) were fixed in `b240e2d`/`a9b7626` and their re-run passed on all four systems. Next: tag `v0.7.0` when the user says so.
-
-Version 0.7.0 in package.json, tauri.conf.json, Cargo.toml and the lock files; `CHANGELOG.md` has its section (from `docs/since-0.6.md`, which starts over once 0.7.0 ships). Releasing is tagging `v0.7.0` per RELEASING.md, when the user says so. The user, 2026-11-28: the next release from `dev-1.0` is **0.7.0** ("we need to release a build … before another new build"), so people get a stable build; finish phase 27's leftovers and leave no known bug, but **don't release until the user says so**. Then PHP to YAML.
+PR #25 merged and tagged, then n8n's install was found broken (`{{ui.url}}`) and fixed with a test for every set-up step (`0177380`, `ba7e444`); PR #26 merged that, `v0.7.0` moved to `c306d9e`, the Release workflow built the installers and the user published it ([session](../sessions/2026-11-29-release-n8n.md)). The GitHub 404s for signed-out visitors that day were the user's to raise with GitHub Support.
 
 ## Earlier plan: 0.8
 

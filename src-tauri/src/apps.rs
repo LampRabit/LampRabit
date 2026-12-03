@@ -555,6 +555,8 @@ impl Apps {
             .stderr(Stdio::piped())
             .env("PATH", &path)
             .envs(crate::shims::tool_env(settings, layout))
+            // Django, Flask, FastAPI and Spring Boot don't read .env themselves.
+            .envs(crate::binding::process_env(&dir))
             .env("PORT", config.port.to_string())
             // Dev servers that read HOST bind where the proxy looks.
             .env("HOST", "127.0.0.1")
@@ -698,6 +700,7 @@ impl Apps {
             .stderr(Stdio::piped())
             .env("PATH", &path)
             .envs(crate::shims::tool_env(settings, layout))
+            .envs(crate::binding::process_env(&layout.www().join(project)))
             .env("HOST", "127.0.0.1")
             .env("BROWSER", "none")
             .env("FORCE_COLOR", "0")

@@ -45,10 +45,25 @@ binding:
     MEILI_HOST: "http://127.0.0.1:{{port.http}}"
   frameworks:
     laravel:
-      env: { SCOUT_DRIVER: meilisearch, MEILISEARCH_HOST: "http://127.0.0.1:{{port.http}}", MEILISEARCH_KEY: "" }
+      env: { SCOUT_DRIVER: meilisearch, MEILISEARCH_HOST: "http://127.0.0.1:{{port.http}}", MEILISEARCH_KEY: "", SCOUT_PREFIX: "{{project}}_" }
       composer: [laravel/scout, meilisearch/meilisearch-php, http-interop/http-factory-guzzle]
     nextjs: &node
       env: { MEILISEARCH_HOST: "http://127.0.0.1:{{port.http}}" }
     nuxt: *node
     nestjs: *node
     express: *node
+    django: &python
+      env: { MEILISEARCH_HOST: "http://127.0.0.1:{{port.http}}" }
+      pip: [meilisearch]
+      snippet:
+        file: search.py
+        text: |
+          import os
+
+          import meilisearch
+
+          search = meilisearch.Client(os.environ["MEILISEARCH_HOST"])
+          # Prefix the project's indexes: every project shares this Meilisearch.
+          items = search.index("{{project}}_items")
+    flask: *python
+    fastapi: *python

@@ -309,11 +309,11 @@ const answers: Record<string, unknown> = {
     { name: "unaccent", defaultVersion: "1.1", installedVersion: null, comment: "text search dictionary that removes accents", schema: null },
   ],
   project_service_offers: [
-    { service: "redis", name: "Redis", role: "cache", roleLabel: "Cache, queues and sessions", installed: true, unavailable: null, bound: true, named: true, file: ".env", lines: [["REDIS_HOST", "127.0.0.1"], ["REDIS_PORT", "6379"]], packages: [], phpExtensions: ["redis"] },
-    { service: "memcached", name: "Memcached", role: "cache", roleLabel: "Cache, queues and sessions", installed: false, unavailable: null, bound: false, named: false, file: ".env", lines: [["CACHE_STORE", "memcached"]], packages: [], phpExtensions: ["memcached"] },
-    { service: "mailpit", name: "Mailpit", role: "mail", roleLabel: "Mail (caught in Mailpit's inbox)", installed: true, unavailable: null, bound: false, named: true, file: ".env", lines: [["MAIL_HOST", "127.0.0.1"], ["MAIL_PORT", "1025"]], packages: [], phpExtensions: [] },
-    { service: "rustfs", name: "RustFS", role: "storage", roleLabel: "File storage (S3)", installed: false, unavailable: null, bound: false, named: true, file: ".env", lines: [["AWS_BUCKET", "dummy-project"], ["AWS_ENDPOINT", "http://127.0.0.1:9000"]], packages: ["composer: league/flysystem-aws-s3-v3"], phpExtensions: [] },
-    { service: "meilisearch", name: "Meilisearch", role: "search", roleLabel: "Search", installed: false, unavailable: null, bound: false, named: false, file: ".env", lines: [["SCOUT_DRIVER", "meilisearch"]], packages: ["composer: laravel/scout"], phpExtensions: [] },
+    { service: "redis", name: "Redis", role: "cache", roleLabel: "Cache, queues and sessions", installed: true, unavailable: null, bound: true, named: true, file: ".env", lines: [["REDIS_HOST", "127.0.0.1"], ["REDIS_PORT", "6379"]], packages: [], phpExtensions: ["redis"], connected: true, snippet: null },
+    { service: "memcached", name: "Memcached", role: "cache", roleLabel: "Cache, queues and sessions", installed: false, unavailable: null, bound: false, named: false, file: ".env", lines: [["CACHE_STORE", "memcached"]], packages: [], phpExtensions: ["memcached"], connected: false, snippet: null },
+    { service: "mailpit", name: "Mailpit", role: "mail", roleLabel: "Mail (caught in Mailpit's inbox)", installed: true, unavailable: null, bound: false, named: true, file: ".env", lines: [["MAIL_HOST", "127.0.0.1"], ["MAIL_PORT", "1025"]], packages: [], phpExtensions: [], connected: false, snippet: null },
+    { service: "rustfs", name: "RustFS", role: "storage", roleLabel: "File storage (S3)", installed: false, unavailable: null, bound: false, named: true, file: ".env", lines: [["AWS_BUCKET", "dummy-project"], ["AWS_ENDPOINT", "http://127.0.0.1:9000"]], packages: ["composer: league/flysystem-aws-s3-v3"], phpExtensions: [], connected: false, snippet: null },
+    { service: "meilisearch", name: "Meilisearch", role: "search", roleLabel: "Search", installed: false, unavailable: null, bound: false, named: false, file: ".env", lines: [["SCOUT_DRIVER", "meilisearch"]], packages: ["composer: laravel/scout"], phpExtensions: [], connected: false, snippet: null },
   ],
   git_stashes: [
     { index: 0, message: "On master: half-done checkout form", time: Math.floor(Date.now() / 1000) - 3600 },

@@ -41,7 +41,7 @@ Later, the same releases through package managers: `winget install LampRabit.Lam
 4. **Hosting** (decided above): both scripts committed in the repository (`scripts/install/`) and attached to every release by `release.yml`; the Worker redirects the two short paths to `releases/latest/download/`. Note: `latest` is the newest *published* release, so a draft never reaches users.
 5. **Uninstall/update**: running the line again updates; `--uninstall` points to the app's own uninstaller (decisions: [app-and-platform.md](../../context/decisions/app-and-platform.md), uninstall).
 6. **Tests**: CI job on windows-latest, ubuntu-24.04, macos-latest that runs each script against the draft release and checks the app binary exists afterwards.
-7. **Docs**: `docs/website/installation.md` and README get the one-liners at the top; `docs/since-0.6.md` lists it.
+7. **Docs**: `docs/website/installation.md` and README get the one-liners at the top; `docs/since-0.7.md` (or whichever `since-*.md` is current) lists it.
 
 ## Things to know
 

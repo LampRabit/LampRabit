@@ -273,9 +273,13 @@ export interface ServiceOffer {
   named: boolean;
   file: string;
   lines: [string, string][];
-  /** "composer: laravel/scout", added with it. */
+  /** "composer: laravel/scout", "pip: redis", added with it. */
   packages: string[];
   phpExtensions: string[];
+  /** Connected from LampRabit, so Disconnect can put its lines back. */
+  connected: boolean;
+  /** Code for the project's own files (settings.py, pom.xml, wp-config.php), to copy: LampRabit only edits .env files. */
+  snippet: { file: string; text: string } | null;
 }
 
 /** A PostgreSQL extension; `installedVersion` is set when the database has it. */
@@ -1317,6 +1321,8 @@ export const api = {
   templateServiceOffers: (template: string, name: string) => invoke<ServiceOffer[]>("template_service_offers", { template, name }),
   /** Starts the service, makes the project's bucket, writes its .env lines; returns them. */
   bindProjectService: (name: string, service: Runtime) => invoke<string[]>("bind_project_service", { name, service }),
+  /** Puts the lines connecting wrote back; returns the ones kept because they changed since. */
+  unbindProjectService: (name: string, service: Runtime) => invoke<string[]>("unbind_project_service", { name, service }),
   /** How a new project's needs get met: [runtime id or "node", oldest version]. */
   projectRequirements: (needs: [string, string | null][]) => invoke<Requirement[]>("project_requirements", { needs }),
   runtimeRequirements: (runtime: Runtime, version?: string) => invoke<Requirement[]>("runtime_requirements", { runtime, version: version ?? null }),

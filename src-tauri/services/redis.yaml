@@ -59,7 +59,7 @@ binding:
     REDIS_DSN: "redis://127.0.0.1:{{port.redis}}"
   frameworks:
     laravel:
-      env: { REDIS_CLIENT: phpredis, REDIS_HOST: 127.0.0.1, REDIS_PORT: "{{port.redis}}", REDIS_PASSWORD: "null", CACHE_STORE: redis, QUEUE_CONNECTION: redis, SESSION_DRIVER: redis }
+      env: { REDIS_CLIENT: phpredis, REDIS_HOST: 127.0.0.1, REDIS_PORT: "{{port.redis}}", REDIS_PASSWORD: "null", CACHE_STORE: redis, QUEUE_CONNECTION: redis, SESSION_DRIVER: redis, REDIS_PREFIX: "{{project}}_database_", CACHE_PREFIX: "{{project}}_cache_" }
       php_extensions: [redis]
     symfony:
       file: .env.local
@@ -69,3 +69,52 @@ binding:
     nuxt: *node
     nestjs: *node
     express: *node
+    # Django, Flask, FastAPI and Spring Boot get .env lines, which LampRabit passes to the
+    # processes it starts for them (they don't read .env themselves).
+    django:
+      env: { REDIS_URL: "redis://127.0.0.1:{{port.redis}}" }
+      pip: [redis]
+      snippet:
+        file: settings.py
+        text: |
+          import os
+
+          CACHES = {
+              "default": {
+                  "BACKEND": "django.core.cache.backends.redis.RedisCache",
+                  "LOCATION": os.environ.get("REDIS_URL", "redis://127.0.0.1:{{port.redis}}"),
+                  "KEY_PREFIX": "{{project}}",
+              }
+          }
+    flask: &python
+      env: { REDIS_URL: "redis://127.0.0.1:{{port.redis}}" }
+      pip: [redis]
+      snippet:
+        file: app.py
+        text: |
+          import os
+
+          import redis
+
+          cache = redis.Redis.from_url(os.environ["REDIS_URL"])
+    fastapi: *python
+    springboot:
+      env: { SPRING_DATA_REDIS_HOST: 127.0.0.1, SPRING_DATA_REDIS_PORT: "{{port.redis}}" }
+      snippet:
+        file: pom.xml
+        text: |
+          <!-- Gradle: implementation 'org.springframework.boot:spring-boot-starter-data-redis' -->
+          <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+          </dependency>
+    # WordPress has no .env: the Redis Object Cache plugin reads these from wp-config.php.
+    wordpress:
+      php_extensions: [redis]
+      snippet:
+        file: wp-config.php
+        text: |
+          // Redis Object Cache (wordpress.org/plugins/redis-cache); then Settings → Redis → Enable.
+          define('WP_REDIS_HOST', '127.0.0.1');
+          define('WP_REDIS_PORT', {{port.redis}});
+          define('WP_REDIS_PREFIX', '{{project}}');

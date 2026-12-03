@@ -81,6 +81,7 @@ const BUILT_IN: &[&str] = &[
     include_str!("../services/phppgadmin.yaml"),
     include_str!("../services/git.yaml"),
     include_str!("../services/python.yaml"),
+    include_str!("../services/php.yaml"),
 ];
 
 /// The groups of the Services page a manifest can name.
@@ -266,6 +267,21 @@ pub struct Adapter {
     /// npm packages, added with the project's package manager.
     #[serde(default)]
     pub npm: Vec<String>,
+    /// Python packages, added with the project's own manager (uv, Poetry or pip).
+    #[serde(default)]
+    pub pip: Vec<String>,
+    /// Code the project's own files need, shown to copy and never written: LampRabit only
+    /// edits .env files (Django's CACHES in settings.py, a Maven dependency).
+    #[serde(default)]
+    pub snippet: Option<Snippet>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Snippet {
+    /// Where it goes, relative to the project (`config/settings.py`).
+    pub file: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -274,6 +290,9 @@ pub enum Creates {
     /// An S3 bucket through the service's S3 API, with its `connection` credentials
     /// (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) on its first port.
     S3Bucket,
+    /// A RabbitMQ virtual host named after the project, through the management API (its
+    /// `management` port, as `guest`).
+    RabbitmqVhost,
 }
 
 /// What a manifest describes.
@@ -692,6 +711,17 @@ impl Sources {
     }
 }
 
+impl Source {
+    /// Older than `oldest`, comparing as many parts as it has (8.0.30 is older than "8.1";
+    /// 8.1.34 isn't).
+    pub fn too_old(&self, version: &str) -> bool {
+        self.oldest.as_deref().is_some_and(|o| {
+            let (v, o) = (crate::version::numbers(version), crate::version::numbers(o));
+            v.iter().take(o.len()).cloned().collect::<Vec<_>>() < o
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
@@ -725,6 +755,10 @@ pub struct Source {
     /// The oldest major version offered (`per-major`).
     #[serde(default)]
     pub min: Option<u64>,
+    /// The oldest version offered, with any strategy ("8.1": PHP 8.1.x and newer; 8.0 and
+    /// 7.4 are still in windows.php.net's list).
+    #[serde(default)]
+    pub oldest: Option<String>,
     /// How many lines to offer (`per-line`; 4 when not given).
     #[serde(default)]
     pub keep: Option<usize>,
@@ -1438,11 +1472,22 @@ impl Manifest {
                 if let Some(p) = a.npm.iter().find(|p| !package(p, true)) {
                     return Err(format!("binding.frameworks.{framework}.npm: \"{p}\" isn't a package name"));
                 }
+                if let Some(p) = a.pip.iter().find(|p| !package(p, false) || p.contains('/')) {
+                    return Err(format!("binding.frameworks.{framework}.pip: \"{p}\" isn't a package name"));
+                }
+                if let Some(sn) = &a.snippet
+                    && (sn.file.is_empty() || sn.file.contains("..") || sn.file.starts_with(['/', '\\']) || sn.text.trim().is_empty())
+                {
+                    return Err(format!("binding.frameworks.{framework}.snippet needs text and a file inside the project"));
+                }
             }
             if matches!(b.creates, Some(Creates::S3Bucket))
                 && !self.connection.as_ref().is_some_and(|c| c.env.iter().any(|(k, _)| k == "AWS_ACCESS_KEY_ID") && c.env.iter().any(|(k, _)| k == "AWS_SECRET_ACCESS_KEY"))
             {
                 return Err("binding.creates: s3_bucket needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in connection.env".into());
+            }
+            if matches!(b.creates, Some(Creates::RabbitmqVhost)) && !self.ports.iter().any(|(n, _)| n == "management") {
+                return Err("binding.creates: rabbitmq_vhost needs a port named management".into());
             }
         }
         if self.kind != Kind::Cli && !self.commands.is_empty() {
@@ -1762,6 +1807,7 @@ impl Manifest {
             out.extend(b.keys.iter().map(|(_, v)| v.as_str()));
             for (_, a) in b.frameworks.iter() {
                 out.extend(a.env.iter().map(|(_, v)| v.as_str()));
+                out.extend(a.snippet.iter().map(|s| s.text.as_str()));
             }
         }
         for c in &self.commands {
@@ -2478,7 +2524,7 @@ pub fn select(m: &Manifest, src: &Source, json: &serde_json::Value) -> Result<Ve
             _ => None,
         };
         let major = crate::version::numbers(&version).first().copied().unwrap_or_default();
-        if src.versions == Versions::PerMajor && src.min.is_some_and(|min| major < min) {
+        if (src.versions == Versions::PerMajor && src.min.is_some_and(|min| major < min)) || src.too_old(&version) {
             continue;
         }
         // An empty tag label (`tags: { ".windows.1": "" }`) is no label.

@@ -74,3 +74,44 @@ binding:
     nuxt: *node
     nestjs: *node
     express: *node
+    django:
+      env: { AWS_ACCESS_KEY_ID: lamprabit, AWS_SECRET_ACCESS_KEY: lamprabit-secret, AWS_DEFAULT_REGION: us-east-1, AWS_ENDPOINT_URL: "http://127.0.0.1:{{port.api}}", AWS_BUCKET: "{{project}}" }
+      pip: [django-storages, boto3]
+      snippet:
+        file: settings.py
+        text: |
+          import os
+
+          # django-storages; boto3 reads the keys and AWS_ENDPOINT_URL from the environment.
+          STORAGES = {
+              "default": {"BACKEND": "storages.backends.s3.S3Storage"},
+              "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+          }
+          AWS_STORAGE_BUCKET_NAME = os.environ["AWS_BUCKET"]
+          AWS_S3_ENDPOINT_URL = os.environ["AWS_ENDPOINT_URL"]
+          AWS_S3_ADDRESSING_STYLE = "path"
+    flask: &python
+      env: { AWS_ACCESS_KEY_ID: lamprabit, AWS_SECRET_ACCESS_KEY: lamprabit-secret, AWS_DEFAULT_REGION: us-east-1, AWS_ENDPOINT_URL: "http://127.0.0.1:{{port.api}}", AWS_BUCKET: "{{project}}" }
+      pip: [boto3]
+      snippet:
+        file: app.py
+        text: |
+          import os
+
+          import boto3
+
+          # boto3 reads the keys and AWS_ENDPOINT_URL from the environment.
+          s3 = boto3.client("s3")
+          bucket = os.environ["AWS_BUCKET"]
+    fastapi: *python
+    springboot:
+      env: { SPRING_CLOUD_AWS_S3_ENDPOINT: "http://127.0.0.1:{{port.api}}", SPRING_CLOUD_AWS_S3_PATH_STYLE_ACCESS_ENABLED: "true", SPRING_CLOUD_AWS_CREDENTIALS_ACCESS_KEY: lamprabit, SPRING_CLOUD_AWS_CREDENTIALS_SECRET_KEY: lamprabit-secret, SPRING_CLOUD_AWS_REGION_STATIC: us-east-1, AWS_BUCKET: "{{project}}" }
+      snippet:
+        file: pom.xml
+        text: |
+          <!-- Spring Cloud AWS, its version from the spring-cloud-aws-dependencies BOM.
+               Gradle: implementation 'io.awspring.cloud:spring-cloud-aws-starter-s3' -->
+          <dependency>
+            <groupId>io.awspring.cloud</groupId>
+            <artifactId>spring-cloud-aws-starter-s3</artifactId>
+          </dependency>
