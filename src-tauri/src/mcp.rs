@@ -91,13 +91,14 @@ fn tools() -> Vec<Tool> {
         ),
         t(
             "create_project",
-            "Create a project in www from a template (see list_templates); it's served at https://<name>.test. Templates that ship with LampRabit only run their own steps; a user template's risky steps are refused here.",
+            "Create a project in www from a template (see list_templates); it's served at https://<name>.test. What the template needs and isn't installed (PHP, Node.js, its language, CLI tools, the database server) is installed first, which can take a few minutes. Templates that ship with LampRabit only run their own steps; a user template's risky steps are refused here.",
             "project.create",
             json!({"type": "object", "properties": {
                 "name": {"type": "string", "description": "Folder name: letters, digits, dashes"},
                 "template": {"type": "string", "description": "Template id"},
                 "php": {"type": "string", "description": "PHP version for the site (default: the active one)"},
-                "database": {"type": "string", "description": "Database to create for it (omit for none)"}
+                "database": {"type": "string", "description": "Database to create for it (omit for none)"},
+                "engine": {"type": "string", "enum": ["mariadb", "mysql", "postgres", "sqlite"], "description": "Database server (default: an installed one the template supports, else the default database, installed first)"}
             }, "required": ["name", "template"]}),
             false,
             false,
@@ -166,7 +167,7 @@ fn request(tool: &Tool, args: &Value) -> Value {
         "logs" => json!({"source": args["source"], "lines": args["lines"].as_u64().unwrap_or(100).min(1000)}),
         "project.create" => json!({
             "name": args["name"], "template": args["template"], "php": args["php"], "server": null, "ssl": true,
-            "database": args["database"], "variables": {}, "optional": {},
+            "database": args["database"], "engine": args["engine"], "variables": {}, "optional": {},
         }),
         _ => json!({}),
     }

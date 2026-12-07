@@ -1,0 +1,61 @@
+schema: 1
+id: echo
+name: Echo
+description: A Go API with the Echo framework, run with go run.
+icon: zap
+color: teal
+duration: go get · seconds
+requires:
+  go: "1.23"
+steps:
+  - name: Creating go.mod
+    run: go mod init {{project}}
+  - name: Creating main.go
+    write:
+      path: main.go
+      content: |
+        package main
+
+        import (
+        	"net/http"
+        	"os"
+
+        	"github.com/labstack/echo/v4"
+        	"github.com/labstack/echo/v4/middleware"
+        )
+
+        func main() {
+        	e := echo.New()
+        	e.HideBanner = true
+        	e.Use(middleware.Logger(), middleware.Recover())
+
+        	e.GET("/", func(c echo.Context) error {
+        		return c.JSON(http.StatusOK, map[string]string{"message": "Hello from {{project}}"})
+        	})
+
+        	// LampRabit passes the port it serves {{domain}} from.
+        	port := os.Getenv("PORT")
+        	if port == "" {
+        		port = "8080"
+        	}
+        	e.Logger.Fatal(e.Start("127.0.0.1:" + port))
+        }
+  - name: Adding Echo
+    run: go get github.com/labstack/echo/v4 && go mod tidy
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Echo project
+serve:
+  mode: dynamic
+  command: go run .
+commands:
+  list:
+    - name: Run the tests
+      run: go test ./...
+    - name: Tidy dependencies
+      run: go mod tidy
+done: Start it from the Sites page; it's served at {{url}}.

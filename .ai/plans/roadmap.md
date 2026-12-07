@@ -62,6 +62,7 @@ The spec's recommended order, checked against the code. Each item links to its b
 
 1. [Command palette + action registry](active/phase-28-command-palette.md): phase 28, complete 2026-11-24
 - [Services for projects at create and clone](completed/phase-29-service-binding.md): phase 29, started 2026-11-27 at the user's request (from the service-binding backlog, ahead of the project model), complete 2026-11-29
+- [More frameworks, Laravel for Go and Rust, a lighter New Project](active/phase-30-frameworks-new-project.md): phase 30, started 2026-12-03 at the user's request (today's priority)
 2. Service manifests: phase 27, in progress
 3. [Project model: endpoints and kinds](backlog/project-model.md): foundation for everything non-web (partly built)
 4. [Tools tab](backlog/tools-tab-build-list.md) and [dynamic dashboard](backlog/dynamic-dashboard.md)

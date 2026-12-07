@@ -2,7 +2,7 @@ import type { DbEngine, PackageManager, ProjectTemplate, PythonManager } from ".
 
 /** What New Project knows about this machine and the user's choices. */
 export interface NeedsInput {
-  template: Pick<ProjectTemplate, "usesPhp" | "usesNode" | "nodeSteps" | "minPhp" | "python" | "java" | "go" | "rust" | "engines" | "database"> | undefined;
+  template: Pick<ProjectTemplate, "usesPhp" | "usesNode" | "nodeSteps" | "needsNode" | "minPhp" | "python" | "java" | "go" | "rust" | "tools" | "engines" | "database"> | undefined;
   /** Active versions by runtime id (settings.versions). */
   versions: Record<string, string | null | undefined>;
   /** Installed PHP versions. */
@@ -54,9 +54,12 @@ export function projectNeeds(i: NeedsInput): NeedsPlan {
     const tooOld = !!t.minPhp && !!i.phpInUse && !atLeast(i.phpInUse, t.minPhp);
     if (out.noPhp || tooOld) out.toInstall.push(["php", t.minPhp ?? null]);
   }
-  if (t.usesNode && i.nodeVersions !== null && i.nodeVersions.length === 0) out.toInstall.push(["node", null]);
+  if ((t.usesNode || t.needsNode) && i.nodeVersions !== null && i.nodeVersions.length === 0) out.toInstall.push(["node", null]);
   for (const l of ["python", "java", "go", "rust"] as const) {
     if (t[l] && !i.versions[l]) out.toInstall.push([l, t[l] ?? null]);
+  }
+  for (const tool of t.tools ?? []) {
+    if (!i.versions[tool]) out.toInstall.push([tool, null]);
   }
   if (t.python && i.pythonManager !== "pip" && !i.versions[i.pythonManager]) out.toInstall.push([i.pythonManager, null]);
   if ((t.usesNode || t.nodeSteps) && i.packageManager === "bun" && !i.versions.bun) out.toInstall.push(["bun", null]);

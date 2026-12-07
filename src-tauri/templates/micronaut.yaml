@@ -1,0 +1,79 @@
+schema: 1
+id: micronaut
+name: Micronaut
+description: A Micronaut app from Micronaut Launch (Maven), fast to start, run with its Maven wrapper.
+icon: coffee
+color: zinc
+duration: Maven · a few minutes the first time
+# Micronaut 5's Maven plugin is built for Java 25.
+requires:
+  java: "25"
+# Micronaut Launch's features; the HTTP server is always in.
+variables:
+  - id: features
+    label: Features
+    type: multi
+    separator: ""
+    flag: "&features={value}"
+    options:
+      - { value: data-jdbc, label: Micronaut Data JDBC }
+      - { value: postgres, label: PostgreSQL driver }
+      - { value: mysql, label: MySQL / MariaDB driver }
+      - { value: validation, label: Validation }
+      - { value: openapi, label: OpenAPI }
+      - { value: management, label: Health and management endpoints }
+steps:
+  # Micronaut Launch builds the project; the zip holds it in a folder named after it.
+  - name: Generating the project with Micronaut Launch
+    download:
+      url: "https://launch.micronaut.io/create/default/com.example.{{project}}?lang=JAVA&build=MAVEN&test=JUNIT&javaVersion=JDK_{{java_major}}{{vars.features}}"
+      extract: true
+      strip: "{{project}}"
+  # Micronaut ships mvnw.bat; LampRabit's commands call mvnw.cmd on Windows.
+  - name: Adding mvnw.cmd
+    copy: { from: mvnw.bat, to: mvnw.cmd }
+  - name: Using the port LampRabit picks
+    append:
+      path: src/main/resources/application.properties
+      content: |
+        # LampRabit passes the port it serves {{domain}} from as PORT.
+        micronaut.server.port=${PORT:8080}
+        micronaut.server.host=127.0.0.1
+  # Micronaut Launch's project answers nothing at /.
+  - name: Adding a first page
+    write:
+      path: src/main/java/com/example/HelloController.java
+      content: |
+        package com.example;
+
+        import java.util.Map;
+
+        import io.micronaut.http.annotation.Controller;
+        import io.micronaut.http.annotation.Get;
+
+        @Controller
+        public class HelloController {
+            @Get("/")
+            public Map<String, String> index() {
+                return Map.of("message", "Hello from {{project}}");
+            }
+        }
+  - name: Downloading Maven and the dependencies (first build)
+    run: "{{mvnw}} -q -DskipTests package"
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Micronaut project
+serve:
+  mode: dynamic
+  command: "{{mvnw}} mn:run"
+commands:
+  list:
+    - name: Run the tests
+      run: "{{mvnw}} test"
+    - name: Build the jar
+      run: "{{mvnw}} -DskipTests package"
+done: Start it from the Sites page (the first start compiles it); it's served at {{url}}.

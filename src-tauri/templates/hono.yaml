@@ -1,0 +1,43 @@
+schema: 1
+id: hono
+name: Hono
+description: A small, fast TypeScript API with Hono on Node.js, restarted when you save.
+icon: flame
+color: amber
+duration: npm · under a minute
+requires:
+  node: true
+steps:
+  - name: Creating the project with create-hono
+    cwd: www
+    run: '{{pm.create}} hono@latest "{{project}}" {{pm.args}} --template nodejs --pm {{pm}} --install'
+  # The template listens on port 3000 only.
+  - name: Using the port LampRabit picks
+    write:
+      path: src/index.ts
+      content: |
+        import { serve } from '@hono/node-server'
+        import { Hono } from 'hono'
+
+        const app = new Hono()
+
+        app.get('/', (c) => c.json({ message: 'Hello from {{project}}' }))
+
+        // LampRabit passes the port it serves {{domain}} from.
+        const port = Number(process.env.PORT ?? 3000)
+        serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, (info) => {
+          console.log(`Listening on http://127.0.0.1:${info.port}`)
+        })
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Hono project
+commands:
+  discover: [package.json]
+serve:
+  mode: dynamic
+  command: "{{pm.run}} dev"
+done: Start it from the Sites page; it's served at {{url}}.

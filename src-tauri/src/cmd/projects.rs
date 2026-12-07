@@ -125,6 +125,140 @@ pub(crate) struct CreatedProject {
     pub(crate) note: Option<String>,
 }
 
+/// The plan behind `install_project_needs`: (runtime id or "node", oldest version that works),
+/// and whether there's no PHP at all. Sets the request's engine to the server it'll use.
+pub(crate) fn project_needs(settings: &config::Settings, template: &templates::Template, request: &mut projects::NewProject, php_installed: bool, node_installed: bool) -> (Vec<(String, Option<String>)>, bool) {
+    use templates::DbEngine;
+    let mut list: Vec<(String, Option<String>)> = Vec::new();
+    let min_php = template.requires.php.clone().filter(|m| m != "any");
+    let no_php = template.uses_php() && !php_installed;
+    if template.uses_php() {
+        let in_use = request.php.clone().or_else(|| settings.versions.get("php").cloned());
+        let too_old = matches!((&min_php, &in_use), (Some(m), Some(v)) if !projects::at_least(v, m));
+        if no_php || too_old {
+            list.push(("php".into(), min_php.clone()));
+        }
+    }
+    let needs_node = template.uses_node() || template.steps.iter().any(|s| !s.optional && s.needs.iter().any(|n| n == "node"));
+    if needs_node && !node_installed {
+        list.push(("node".into(), None));
+    }
+    let r = &template.requires;
+    for (id, min) in [("python", &r.python), ("java", &r.java), ("go", &r.go), ("rust", &r.rust)] {
+        if let Some(min) = min
+            && settings.versions.get(id).is_none_or(|have| !projects::at_least(have, min))
+        {
+            list.push((id.into(), Some(min.clone())));
+        }
+    }
+    for id in &r.tools {
+        if settings.versions.get(id).is_none() {
+            list.push((id.clone(), None));
+        }
+    }
+    if r.python.is_some() {
+        let manager = match request.python_manager.unwrap_or_default() {
+            config::PythonManager::Uv => Some("uv"),
+            config::PythonManager::Conda => Some("conda"),
+            config::PythonManager::Pip => None,
+        };
+        if let Some(id) = manager.filter(|id| settings.versions.get(id).is_none()) {
+            list.push((id.into(), None));
+        }
+    }
+    if template.uses_node() && request.package_manager == Some(config::PackageManager::Bun) && settings.versions.get("bun").is_none() {
+        list.push(("bun".into(), None));
+    }
+    // The database server: the one asked for, else one installed, else the default one (or
+    // the template's first) is installed.
+    let creates_database = template.steps.iter().any(|s| matches!(s.action, templates::Action::CreateDatabase(_)));
+    if request.database.is_some() && creates_database {
+        let installed = |e: DbEngine| e == DbEngine::Sqlite || settings.versions.get(e.id()).is_some();
+        let engine = match request.engine {
+            Some(e) => Some(e),
+            None => projects::pick_engine(&settings, &template.engines).or_else(|| {
+                let default = match settings.default_database {
+                    config::Database::Mariadb => DbEngine::Mariadb,
+                    config::Database::Mysql => DbEngine::Mysql,
+                };
+                Some(default).filter(|d| template.engines.contains(d)).or_else(|| template.engines.iter().copied().find(|&e| e != DbEngine::Sqlite))
+            }),
+        };
+        if let Some(engine) = engine {
+            if !installed(engine) {
+                list.push((engine.id().into(), None));
+            }
+            request.engine = Some(engine);
+        }
+    }
+    (list, no_php)
+}
+
+/// What `project create` (CLI) and `create_project` (MCP) install before creating a project,
+/// as New Project does (`projectNeeds.ts` and its Create): PHP (a fitting one for the project
+/// when the default is too old), Node.js through NVM, the template's language and tools,
+/// uv/conda or Bun when picked, and the database server. Fills in the PHP version and engine
+/// the project should use, and returns what it did, one line each.
+pub(crate) async fn install_project_needs(app: &AppHandle, state: &State<'_, AppState>, request: &mut projects::NewProject) -> Result<Vec<String>> {
+    let (settings, layout) = state.snapshot().await;
+    let (template, _) = templates::find(&layout, &request.template)?;
+    let node = node::status(app).await;
+    let php_installed = !runtimes::installed(&layout, Runtime::Php).is_empty();
+    let (list, no_php) = project_needs(&settings, &template, request, php_installed, !node.installed.is_empty());
+    if list.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // NVM first: Node.js comes through it.
+    let mut done = Vec::new();
+    if list.iter().any(|(id, _)| id == "node") && node.manager.is_none() {
+        logs::system(app, logs::Level::Info, "Installing NVM for the new project".to_string());
+        node::install_nvm(app, &state.http, &layout).await?;
+        done.push("NVM".to_string());
+    }
+    let plan = catalog::project_requirements(app, &state.http, &settings, &layout, &list).await;
+    for req in plan {
+        let runtime = Runtime::from_id(req.runtime);
+        match req.action {
+            catalog::Action::Ready { .. } => {}
+            catalog::Action::Unavailable { reason } => return Err(Error::msg(format!("{}: {reason}", req.label))),
+            catalog::Action::Activate { version } => {
+                if req.runtime == "php" {
+                    request.php = Some(version);
+                } else if let Some(runtime) = runtime {
+                    set_active_version(app.clone(), state.clone(), runtime, version.clone()).await?;
+                    done.push(format!("{} {version} (made active)", req.label));
+                }
+            }
+            catalog::Action::Install { release } => {
+                logs::system(app, logs::Level::Info, format!("Installing {} {} for the new project", req.label, release.version));
+                let version = release.version.clone();
+                let runtime = release.runtime;
+                install_runtime(app.clone(), state.clone(), release).await?;
+                // PHP: the project gets the version that fits; the default only changes when
+                // there was none.
+                if req.runtime == "php" && !no_php {
+                    request.php = Some(version.clone());
+                } else {
+                    set_active_version(app.clone(), state.clone(), runtime, version.clone()).await?;
+                }
+                done.push(format!("{} {version}", req.label));
+            }
+            catalog::Action::InstallNode { version } => {
+                logs::system(app, logs::Level::Info, format!("Installing Node.js {version} for the new project"));
+                node::install_version(app, &version).await?;
+                node::use_version(app, &version).await?;
+                done.push(format!("Node.js {version}"));
+            }
+            catalog::Action::UseNode { version } => {
+                node::use_version(app, &version).await?;
+                done.push(format!("Node.js {version} (made the default)"));
+            }
+        }
+    }
+    Ok(done)
+}
+
 /// Every project template: built-in, then the user's, with those that couldn't be read.
 #[tauri::command]
 pub(crate) async fn list_templates(state: State<'_, AppState>) -> Result<templates::Catalog> {
@@ -612,4 +746,49 @@ pub(crate) async fn unbind_project_service(app: AppHandle, state: State<'_, AppS
     let label = manifest::get(&service).map_or(service.clone(), |m| m.name.clone());
     logs::system(&app, logs::Level::Info, format!("Disconnected {name} from {label} ({})", record.file));
     Ok(kept)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(template: &str, database: Option<&str>) -> projects::NewProject {
+        serde_json::from_value(serde_json::json!({ "name": "app", "template": template, "php": null, "server": null, "ssl": true, "database": database })).unwrap()
+    }
+
+    /// The CLI and MCP install what New Project would (`projectNeeds.ts`).
+    #[test]
+    fn cli_project_needs_match_new_project() {
+        let layout = Layout::new(&std::env::temp_dir().join("lr-needs-none"));
+        let template = |id: &str| templates::find(&layout, id).unwrap().0;
+        let mut settings = config::Settings::default();
+
+        // Laravel for Go on a fresh install, with a database: Go, Node.js, the Laravel CLI
+        // and PostgreSQL (its only engine).
+        let mut req = request("laravel-go", Some("app"));
+        let (list, _) = project_needs(&settings, &template("laravel-go"), &mut req, false, false);
+        let ids: Vec<&str> = list.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["node", "go", "laravel-cli", "postgres"]);
+        assert_eq!(list[1].1.as_deref(), Some("1.27"));
+        assert_eq!(req.engine, Some(templates::DbEngine::Postgres));
+
+        // Everything there: nothing to do.
+        for (id, v) in [("go", "1.27.4"), ("laravel-cli", "0.4.0"), ("postgres", "19.0.0")] {
+            settings.versions.set(id, Some(v.into()));
+        }
+        let (list, _) = project_needs(&settings, &template("laravel-go"), &mut request("laravel-go", Some("app")), false, true);
+        assert!(list.is_empty(), "{list:?}");
+
+        // Laravel without PHP: PHP first (the default, since there's none); SQLite needs nothing.
+        let (list, no_php) = project_needs(&settings, &template("laravel"), &mut request("laravel", Some("app")), false, true);
+        assert!(no_php);
+        assert_eq!(list.first().map(|(id, _)| id.as_str()), Some("php"));
+        assert!(!list.iter().any(|(id, _)| id == "mariadb"), "{list:?}");
+
+        // A MariaDB-only template with no server: the default database is installed.
+        let mut req = request("wordpress", Some("app"));
+        let (list, _) = project_needs(&settings, &template("wordpress"), &mut req, true, true);
+        assert!(list.iter().any(|(id, _)| id == "mariadb"), "{list:?}");
+        assert_eq!(req.engine, Some(templates::DbEngine::Mariadb));
+    }
 }

@@ -318,7 +318,14 @@ async fn install(app: &AppHandle, runtime: Runtime) -> std::result::Result<Strin
     let release = releases.iter().find(preferred).or(releases.first()).cloned().ok_or_else(|| Outcome::Skipped("no download for this platform".into()))?;
     let (settings, layout) = state.snapshot().await;
     let mut notes = Vec::new();
-    for need in catalog::requirements(app, &state.http, &settings, &layout, runtime, Some(release.version.clone())).await? {
+    let mut needs = catalog::requirements(app, &state.http, &settings, &layout, runtime, Some(release.version.clone())).await?;
+    // Node.js comes through NVM, which a runner may not have (macOS Intel, 2026-12-03: n8n).
+    if needs.iter().any(|n| n.runtime == "node" && matches!(n.action, Action::Unavailable { .. })) && crate::node::status(app).await.manager.is_none() {
+        crate::node::install_nvm(app, &state.http, &layout).await?;
+        notes.push("installed NVM".to_string());
+        needs = catalog::requirements(app, &state.http, &settings, &layout, runtime, Some(release.version.clone())).await?;
+    }
+    for need in needs {
         match need.action {
             Action::Ready { version } => notes.push(format!("{} {version} in use", need.label)),
             Action::Activate { version } => {

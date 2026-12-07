@@ -1,0 +1,56 @@
+schema: 1
+id: yii
+name: Yii
+description: Yii 2's basic application, with Gii and the debug toolbar, configured for your database and Mailpit.
+icon: boxes
+color: blue
+duration: Composer · about a minute
+requires:
+  php: "8.1"
+  extensions: [mbstring, intl, ctype]
+database: optional
+engines: [mariadb, mysql, postgres]
+steps:
+  - create_database: {}
+  - name: Creating the project with Composer
+    cwd: www
+    # Some of its packages lag behind new PHP releases' version limits, though they work.
+    composer: [create-project, yiisoft/yii2-app-basic, "{{project}}", --prefer-dist, --no-interaction, --no-progress, --ignore-platform-req=php]
+  - name: Connecting the database
+    if: database
+    write:
+      path: config/db.php
+      content: |
+        <?php
+
+        return [
+            'class' => 'yii\db\Connection',
+            'dsn' => '{{db.pdo}}:host={{db.host}};port={{db.port}};dbname={{database}}',
+            'username' => '{{db.user}}',
+            'password' => '{{db.password}}',
+            'charset' => '{{db.charset}}',
+        ];
+  # Mails go to Mailpit instead of files in runtime/mail.
+  - name: Sending mail to Mailpit
+    replace:
+      file: config/web.php
+      values:
+        "'useFileTransport' => true,": "'useFileTransport' => false,\n            'transport' => ['dsn' => 'smtp://{{mail.host}}:{{mail.port}}'],"
+  - name: Running database migrations
+    if: database
+    php: [yii, migrate, --interactive=0]
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Yii project
+commands:
+  discover: [composer.json]
+  list:
+    - name: Run migrations
+      run: php yii migrate --interactive=0
+    - name: Clear the cache
+      run: php yii cache/flush-all
+done: Ready at {{url}}. Gii (code generator) is at {{url}}/index.php?r=gii.

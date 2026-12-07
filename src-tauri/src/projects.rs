@@ -297,10 +297,15 @@ pub fn pick_engine(settings: &crate::config::Settings, supported: &[crate::templ
 /// The server a project's database goes on: the one asked for, else the default database.
 pub fn engine(settings: &crate::config::Settings, req: &NewProject) -> Option<crate::templates::DbEngine> {
     use crate::templates::DbEngine;
-    req.engine.or(match settings.database()? {
+    // Not `.or(… settings.database()? …)`: the `?` would run first and drop the engine asked
+    // for whenever neither MariaDB nor MySQL is installed (a PostgreSQL-only template).
+    if req.engine.is_some() {
+        return req.engine;
+    }
+    match settings.database()? {
         Database::Mariadb => Some(DbEngine::Mariadb),
         Database::Mysql => Some(DbEngine::Mysql),
-    })
+    }
 }
 
 /// PostgreSQL's psql, connected to LampRabit's server as its superuser.
@@ -568,7 +573,7 @@ fn enabled(step: &templates::Step, index: usize, req: &NewProject, values: &Valu
 }
 
 /// "8.4.27" >= "8.2"
-fn at_least(version: &str, minimum: &str) -> bool {
+pub fn at_least(version: &str, minimum: &str) -> bool {
     let parts = |v: &str| v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse::<u32>().ok()).collect::<Vec<_>>();
     parts(version) >= parts(minimum)
 }
@@ -636,6 +641,13 @@ async fn check_requirements(ctx: &Ctx<'_>, req: &NewProject, template: &Template
                 return Err(Error::msg(format!("{} needs {label} {minimum} or newer, and the active {label} is {have}. Switch to a newer one on the Services page.", template.name)));
             }
             None => return Err(Error::msg(format!("{} needs {label} {minimum} or newer. Install it on the Services page (Languages → {label}) first.", template.name))),
+        }
+    }
+    // Command-line tools from the Services page (New Project installs them first).
+    for id in &template.requires.tools {
+        if ctx.settings.versions.get(id).is_none() {
+            let name = crate::manifest::get(id).map(|m| m.name.clone()).unwrap_or_else(|| id.clone());
+            return Err(Error::msg(format!("{} needs {name}. Install it on the Services page first.", template.name)));
         }
     }
     // uv or conda for a Python template: LampRabit's own (a command shim) or one on PATH.
@@ -1010,6 +1022,20 @@ mod tests {
         settings.versions.set("mariadb", Some("11.8.5".into()));
         assert_eq!(pick_engine(&settings, &laravel), Some(Mariadb), "the default wins when installed");
         assert_eq!(pick_engine(&settings, &[Postgres]), Some(Postgres));
+    }
+
+    #[test]
+    fn the_engine_asked_for_counts_without_mariadb_or_mysql() {
+        use crate::templates::DbEngine;
+        let req: NewProject = serde_json::from_value(serde_json::json!({ "name": "go-app", "template": "laravel-go", "php": null, "server": null, "ssl": true, "database": "go_app", "engine": "postgres" })).unwrap();
+        let mut settings = crate::config::Settings::default();
+        settings.versions.set("postgres", Some("19.0.0".into()));
+        // Laravel for Go, 2026-12-03: only PostgreSQL installed, and the engine was lost.
+        assert_eq!(engine(&settings, &req), Some(DbEngine::Postgres));
+        let none: NewProject = serde_json::from_value(serde_json::json!({ "name": "a", "template": "laravel", "php": null, "server": null, "ssl": true, "database": "a" })).unwrap();
+        assert_eq!(engine(&settings, &none), None);
+        settings.versions.set("mariadb", Some("11.8.5".into()));
+        assert_eq!(engine(&settings, &none), Some(DbEngine::Mariadb));
     }
 
     #[test]

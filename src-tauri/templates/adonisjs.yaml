@@ -1,0 +1,49 @@
+schema: 1
+id: adonisjs
+name: AdonisJS
+description: AdonisJS, the full-stack TypeScript framework, from one of its starter kits.
+icon: boxes
+color: indigo
+duration: npm · about a minute
+requires:
+  node: true
+# create-adonisjs's starter kits (github.com/adonisjs/<kit>-starter-kit).
+variables:
+  - id: kit
+    label: Starter kit
+    type: choice
+    default: web
+    options:
+      - { value: web, label: "Web (Edge templates, sessions, Vite)" }
+      - { value: api, label: "API (JSON, access tokens)" }
+      - { value: slim, label: Slim (the smallest app) }
+      - { value: inertia, label: "Inertia (React or Vue pages)" }
+steps:
+  - name: Creating the project with create-adonisjs
+    cwd: www
+    run: '{{pm.create}} adonisjs@latest "{{project}}" {{pm.args}} --kit=github:adonisjs/{{vars.kit}}-starter-kit --pkg={{pm}} --skip-migrations'
+  - name: Configuring the environment
+    env:
+      values:
+        HOST: 127.0.0.1
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New AdonisJS project
+commands:
+  discover: [package.json]
+  list:
+    - name: Run migrations
+      run: node ace migration:run
+    - name: List the routes
+      run: node ace list:routes
+    - name: Run the tests
+      run: node ace test
+# AdonisJS reads PORT and HOST, which LampRabit sets, before .env.
+serve:
+  mode: dynamic
+  command: node ace serve --hmr
+done: Start it from the Sites page; it's served at {{url}}.

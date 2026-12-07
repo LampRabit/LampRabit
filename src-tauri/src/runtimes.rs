@@ -988,12 +988,26 @@ pub struct UpdateNotice {
     pub release: Release,
 }
 
-/// Newer patch releases for installed versions: same "major.minor" line (for example
-/// PHP 8.4.27 → 8.4.30), never a jump to a new minor that could change behaviour.
+/// Whether an update may move to a new "major.minor" line: LampRabit's own tools (KarotX)
+/// and command-line tools whose source offers only its newest release (Laravel CLI, Bun),
+/// which would otherwise never be offered one. Languages with lines to pick from (PHP, Go)
+/// and every server (whose data a new line may need to migrate) stay on their line.
+fn any_newer(m: &crate::manifest::Manifest) -> bool {
+    use crate::manifest::{Kind, Versions};
+    let single = m.source.here().is_some_and(|s| matches!(s.versions, Versions::Latest | Versions::Newest | Versions::NewestTag));
+    m.maintainers.iter().any(|x| x == "LampRabit") || (m.kind != Kind::Service && single)
+}
+
+/// Newer releases for installed versions: patches in the same "major.minor" line (PHP
+/// 8.4.27 → 8.4.30), never a jump to a new minor that could change behaviour, except for the
+/// tools `any_newer` allows. Every runtime and service file is checked but ngrok (one
+/// unversioned download), cloudflared (updates itself) and Rust (rustup updates it).
 pub async fn updates(client: &reqwest::Client, layout: &Layout) -> Vec<UpdateNotice> {
-    let checks = [Runtime::Apache, Runtime::Nginx, Runtime::Php, Runtime::Mariadb, Runtime::Mailpit, Runtime::Adminer, Runtime::Phpmyadmin, Runtime::Redis, Runtime::Composer, Runtime::Mysql, Runtime::Phpredisadmin, Runtime::Memcached, Runtime::Caddy, Runtime::Java, Runtime::Tomcat, Runtime::Frankenphp, Runtime::Postgres, Runtime::Python, Runtime::Phppgadmin, Runtime::Pgadmin, Runtime::Mongodb, Runtime::Mongosh, Runtime::Mongotools, Runtime::Compass, Runtime::Sqlite, Runtime::Clickhouse, Runtime::Neo4j, Runtime::Meilisearch, Runtime::Typesense, Runtime::Rustfs, Runtime::Ollama, Runtime::Minio, Runtime::Elasticsearch, Runtime::Opensearch, Runtime::N8n, Runtime::Rabbitmq, Runtime::Erlang, Runtime::Go, Runtime::Maven, Runtime::Gradle, Runtime::Git, Runtime::Bun, Runtime::Deno, Runtime::Uv, Runtime::Conda]
+    let checks = Runtime::all()
         .into_iter()
+        .filter(|r| !matches!(r, Runtime::Ngrok | Runtime::Cloudflared | Runtime::Rust))
         .map(|runtime| async move {
+            let any = crate::manifest::get(runtime.id()).is_some_and(any_newer);
             let installed = installed(layout, runtime);
             if installed.is_empty() {
                 return Vec::new();
@@ -1002,7 +1016,7 @@ pub async fn updates(client: &reqwest::Client, layout: &Layout) -> Vec<UpdateNot
             let mut out = Vec::new();
             for have in &installed {
                 if let Some(newer) = catalog.iter().find(|r| {
-                    line(&r.version) == line(have) && version_key(&r.version) > version_key(have) && !installed.contains(&r.version)
+                    (any || line(&r.version) == line(have)) && version_key(&r.version) > version_key(have) && !installed.contains(&r.version)
                 }) {
                     out.push(UpdateNotice { runtime, installed: have.clone(), release: newer.clone() });
                 }
@@ -1015,6 +1029,16 @@ pub async fn updates(client: &reqwest::Client, layout: &Layout) -> Vec<UpdateNot
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updates_cross_lines_only_for_own_and_single_version_tools() {
+        let any = |id: &str| any_newer(crate::manifest::get(id).unwrap());
+        assert!(any("karotx"), "LampRabit's own");
+        assert!(any("laravel-cli") && any("bun"), "a CLI offered only at its newest");
+        for id in ["php", "go", "python", "postgres", "meilisearch", "redis"] {
+            assert!(!any(id), "{id} stays on its line");
+        }
+    }
 
     /// A server that sends half the file, then drops the connection; the next request gets
     /// the rest (206) when `ranges`, or the whole file again (200) when not.

@@ -1224,7 +1224,7 @@ pub fn built_ins() -> &'static [Manifest] {
 
 /// LampRabit's own services that need no code at all: shipped with the app, checked by the
 /// same rules as a community manifest and registered like one (no enum variant).
-const BUNDLED: &[&str] = &[include_str!("../services/karotx.yaml")];
+const BUNDLED: &[&str] = &[include_str!("../services/karotx.yaml"), include_str!("../services/laravel-cli.yaml")];
 static BUNDLED_ADDED: OnceLock<()> = OnceLock::new();
 
 /// Whether a service is one of the bundled ones (not removable like a local file).

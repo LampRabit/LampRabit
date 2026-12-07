@@ -25,7 +25,8 @@ Usage: lamprabit <command> [arguments] [--json] [--no-launch] [--yes] [--dry-run
   project open <name>            Open its site in the browser
   project edit <name>            Open it in your editor (Settings > General)
   terminal [<project>]           A terminal in the project (or www), with LampRabit's commands
-  project create <name> --template <id> [--php <version>] [--database <name>]
+  project create <name> --template <id> [--php <version>] [--database <name>] [--engine mariadb|mysql|postgres|sqlite]
+                                 Installs what the template needs first (PHP, Node.js, Go, a CLI, the database server)
   templates                      Project templates
   template show <id>             A template's YAML (yours or built-in), to start a new one from
   template example               The annotated example: every step and placeholder
@@ -257,9 +258,9 @@ async fn run(a: &Args) -> Result<(), Failure> {
             let template = a.opt("template").ok_or_else(|| Failure::Usage("Name a template with --template <id> (lamprabit templates lists them).".into()))?;
             let req = json!({
                 "name": name, "template": template, "php": a.opt("php"), "server": null, "ssl": true,
-                "database": a.opt("database"), "variables": {}, "optional": {},
+                "database": a.opt("database"), "engine": a.opt("engine"), "variables": {}, "optional": {},
             });
-            ("project.create", req, print_value)
+            ("project.create", req, print_created)
         }
         ("templates", _) => ("templates", json!({}), print_templates),
         ("template", Some("show")) => ("template.show", json!({"id": need(2, "the template id (lamprabit templates lists them)")?}), print_value),
@@ -370,6 +371,13 @@ fn print_value(v: &Value) {
         Value::String(s) => println!("{s}"),
         Value::Null => println!("Done."),
         other => println!("{}", serde_json::to_string_pretty(other).unwrap_or_default()),
+    }
+}
+
+fn print_created(v: &Value) {
+    println!("Created {}", v["url"].as_str().unwrap_or_default());
+    if let Some(note) = v["note"].as_str() {
+        println!("{note}");
     }
 }
 

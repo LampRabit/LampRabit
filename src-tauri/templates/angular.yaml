@@ -1,0 +1,42 @@
+schema: 1
+id: angular
+name: Angular
+description: An Angular app from the Angular CLI, with your choice of styles and server rendering.
+icon: layers
+color: rose
+duration: npm · about a minute (Node.js 22.22, 24.15 or newer)
+requires:
+  node: true
+# ng new's own questions (ng new --help).
+variables:
+  - id: style
+    label: Stylesheets
+    type: choice
+    default: css
+    options:
+      - { value: css, label: CSS }
+      - { value: scss, label: Sass (SCSS) }
+      - { value: less, label: Less }
+  - id: ssr
+    label: Server-side rendering
+    type: bool
+    default: "false"
+    on: --ssr
+    off: --no-ssr
+steps:
+  - name: Creating the project with the Angular CLI
+    cwd: www
+    run: '{{pm.exec}} @angular/cli@latest new "{{project}}" --defaults --interactive=false --skip-git --style={{vars.style}} {{vars.ssr}} --package-manager={{pm}} --ai-config=none'
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Angular project
+commands:
+  discover: [package.json]
+serve:
+  mode: dynamic
+  command: "{{pm.exec}} ng serve --host 127.0.0.1 --port {port}"
+done: Start it from the Sites page; it's served at {{url}} with hot reload.

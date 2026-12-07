@@ -75,7 +75,14 @@ pub(crate) async fn control_command(app: AppHandle, cmd: &str, args: serde_json:
             // A user template's risky steps need the wizard's explicit approval, never this.
             let mut request: projects::NewProject = serde_json::from_value(args.clone()).map_err(|e| Error::msg(format!("Not a project request: {e}")))?;
             request.approve_risky = false;
-            Ok(to_value(create_project(app.clone(), state.clone(), request).await?)?)
+            // What's missing is installed first, as New Project does.
+            let installed = install_project_needs(&app, &state, &mut request).await?;
+            let mut created = create_project(app.clone(), state.clone(), request).await?;
+            if !installed.is_empty() {
+                let first = format!("Installed first: {}.", installed.join(", "));
+                created.note = Some(created.note.map_or(first.clone(), |n| format!("{first} {n}")));
+            }
+            Ok(to_value(created)?)
         }
         "templates" => Ok(to_value(list_templates(state.clone()).await?)?),
         // Templates from the CLI and MCP: an assistant drafts one from a project (or from an

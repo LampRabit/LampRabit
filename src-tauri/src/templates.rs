@@ -28,21 +28,40 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("drupal.yaml", include_str!("../templates/drupal.yaml")),
     ("magento.yaml", include_str!("../templates/magento.yaml")),
     ("statamic.yaml", include_str!("../templates/statamic.yaml")),
+    ("slim.yaml", include_str!("../templates/slim.yaml")),
+    ("yii.yaml", include_str!("../templates/yii.yaml")),
     ("vite.yaml", include_str!("../templates/vite.yaml")),
     ("nextjs.yaml", include_str!("../templates/nextjs.yaml")),
     ("nuxt.yaml", include_str!("../templates/nuxt.yaml")),
+    ("sveltekit.yaml", include_str!("../templates/sveltekit.yaml")),
+    ("react-router.yaml", include_str!("../templates/react-router.yaml")),
+    ("angular.yaml", include_str!("../templates/angular.yaml")),
     ("astro.yaml", include_str!("../templates/astro.yaml")),
     ("express.yaml", include_str!("../templates/express.yaml")),
+    ("fastify.yaml", include_str!("../templates/fastify.yaml")),
+    ("hono.yaml", include_str!("../templates/hono.yaml")),
     ("nestjs.yaml", include_str!("../templates/nestjs.yaml")),
+    ("adonisjs.yaml", include_str!("../templates/adonisjs.yaml")),
     ("django.yaml", include_str!("../templates/django.yaml")),
     ("flask.yaml", include_str!("../templates/flask.yaml")),
     ("fastapi.yaml", include_str!("../templates/fastapi.yaml")),
+    ("litestar.yaml", include_str!("../templates/litestar.yaml")),
+    ("streamlit.yaml", include_str!("../templates/streamlit.yaml")),
     ("spring-boot.yaml", include_str!("../templates/spring-boot.yaml")),
     ("spring-boot-gradle.yaml", include_str!("../templates/spring-boot-gradle.yaml")),
+    ("quarkus.yaml", include_str!("../templates/quarkus.yaml")),
+    ("micronaut.yaml", include_str!("../templates/micronaut.yaml")),
     ("java-webapp.yaml", include_str!("../templates/java-webapp.yaml")),
     ("go.yaml", include_str!("../templates/go.yaml")),
     ("gin.yaml", include_str!("../templates/gin.yaml")),
+    ("echo.yaml", include_str!("../templates/echo.yaml")),
+    ("fiber.yaml", include_str!("../templates/fiber.yaml")),
+    ("chi.yaml", include_str!("../templates/chi.yaml")),
+    ("laravel-go.yaml", include_str!("../templates/laravel-go.yaml")),
     ("axum.yaml", include_str!("../templates/axum.yaml")),
+    ("actix.yaml", include_str!("../templates/actix.yaml")),
+    ("rocket.yaml", include_str!("../templates/rocket.yaml")),
+    ("laravel-rust.yaml", include_str!("../templates/laravel-rust.yaml")),
     ("static.yaml", include_str!("../templates/static.yaml")),
 ];
 
@@ -203,6 +222,10 @@ pub struct Requires {
     /// Lowest Rust version ("1.80"): LampRabit's Rust must be installed.
     #[serde(default)]
     pub rust: Option<String>,
+    /// Command-line tools from the Services page the steps run (`laravel-cli`), by id.
+    /// New Project installs the missing ones first; their commands are on PATH in steps.
+    #[serde(default)]
+    pub tools: Vec<String>,
 }
 
 /// How a Node project runs once created; saved as its app setup (Sites → Node app).
@@ -689,6 +712,11 @@ impl Template {
                 parse_condition(when).map_err(|e| Error::msg(format!("domain {}: {e}", d.name)))?;
             }
         }
+        for tool in &self.requires.tools {
+            if tool.is_empty() || !tool.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+                return Err(Error::msg(format!("requires.tools: \"{tool}\" isn't a service id (like laravel-cli)")));
+            }
+        }
         let mut ids = std::collections::BTreeSet::new();
         for (i, step) in self.steps.iter().enumerate() {
             if !ids.insert(step.key(i)) {
@@ -924,13 +952,18 @@ pub struct TemplateInfo {
     pub path: Option<PathBuf>,
     pub uses_php: bool,
     pub uses_node: bool,
-    /// Some step runs Node (Laravel's frontend build): the wizard offers the package manager.
+    /// Some step runs the package manager (Laravel's frontend build): the wizard offers it.
     pub node_steps: bool,
+    /// A step that always runs needs Node.js (the Laravel CLI's npm install): New Project
+    /// installs it first when there's none.
+    pub needs_node: bool,
     /// Lowest Python, Java, Go and Rust versions the template needs (LampRabit's own).
     pub python: Option<String>,
     pub java: Option<String>,
     pub go: Option<String>,
     pub rust: Option<String>,
+    /// Command-line tools (service ids) the template needs installed.
+    pub tools: Vec<String>,
     pub min_php: Option<String>,
     pub extensions: Vec<String>,
     pub database: DatabaseUse,
@@ -1041,11 +1074,13 @@ pub fn catalog(layout: &Layout) -> Catalog {
             path,
             uses_php: t.uses_php(),
             uses_node: t.uses_node(),
-            node_steps: t.steps.iter().any(|s| s.needs.iter().any(|n| n == "node")),
+            node_steps: t.steps.iter().any(|s| s.needs.iter().any(|n| n == "node") && s.strings().iter().any(|x| x.contains("{{pm"))),
+            needs_node: t.steps.iter().any(|s| !s.optional && s.needs.iter().any(|n| n == "node")),
             python: t.requires.python.clone(),
             java: t.requires.java.clone(),
             go: t.requires.go.clone(),
             rust: t.requires.rust.clone(),
+            tools: t.requires.tools.clone(),
             min_php: t.requires.php.clone().filter(|v| v != "any"),
             extensions: t.requires.extensions.clone(),
             database: t.database,

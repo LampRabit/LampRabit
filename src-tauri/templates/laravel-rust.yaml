@@ -1,0 +1,60 @@
+schema: 1
+id: laravel-rust
+name: Laravel for Rust
+description: Laravel's full-stack framework in Rust (beta), with Inertia, React, TypeScript and Tailwind, made by the Laravel CLI.
+icon: flame
+color: orange
+duration: Laravel CLI, Cargo and npm · several minutes the first time
+requires:
+  rust: "1.99"
+  tools: [laravel-cli]
+database: optional
+engines: [postgres]
+steps:
+  - create_database: {}
+  # The CLI downloads the starter app, writes .env with a new key, runs npm install and
+  # compiles it once. --rust skips its language question.
+  - name: Creating the project with the Laravel CLI
+    cwd: www
+    needs: [node, git]
+    run: laravel new "{{project}}" --rust
+  - name: Configuring the environment
+    env:
+      values:
+        APP_URL: "{{url}}"
+        MAIL_MAILER: smtp
+        MAIL_HOST: "{{mail.host}}"
+        MAIL_PORT: "{{mail.port}}"
+  - name: Connecting the database
+    if: database
+    env:
+      values:
+        DB_CONNECTION: postgres
+        DATABASE_URL: "{{db.scheme}}://{{db.user}}:{{db.password}}@{{db.host}}:{{db.port}}/{{database}}"
+  - name: Running database migrations
+    if: database
+    run: laravel migrate
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Laravel for Rust project
+# `laravel dev` runs `npm run dev`: cargo run (restarted on changes), a queue worker and
+# Vite. The server listens on SERVER_PORT, which LampRabit sets.
+serve:
+  mode: dynamic
+  command: npm run dev
+commands:
+  discover: [package.json, Cargo.toml]
+  list:
+    - name: Run the tests
+      run: cargo test
+    - name: Run migrations
+      run: laravel migrate
+    - name: List the routes
+      run: laravel route:list
+    - name: Build the frontend
+      run: npm run build
+done: Start it from the Sites page (the first start compiles it); it's served at {{url}}. Laravel for Rust is in beta.

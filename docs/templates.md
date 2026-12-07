@@ -1,6 +1,20 @@
 # Project templates
 
-**New project** creates a folder in `www/` by running a *template*: a YAML file listing what to download, which commands to run and which files to write. LampRabit ships templates for Blank PHP, Laravel, Symfony, WordPress, CakePHP, CodeIgniter, Drupal, Statamic, Magento, Vite, Next.js, Nuxt, Astro, Express, NestJS and a static site. You can add your own.
+**New project** creates a folder in `www/` by running a *template*: a YAML file listing what to download, which commands to run and which files to write. You can add your own. LampRabit ships these, grouped by language in the dialog:
+
+| Language | Templates |
+|---|---|
+| PHP | Blank PHP, Laravel, Symfony, WordPress, CakePHP, CodeIgniter, Drupal, Magento, Statamic, Slim, Yii |
+| JavaScript | Vite, Next.js, Nuxt, SvelteKit, React Router, Angular, Astro, Express, Fastify, Hono, NestJS, AdonisJS |
+| Python | Django, Flask, FastAPI, Litestar, Streamlit |
+| Go | net/http, Gin, Echo, Fiber, Chi, Laravel for Go |
+| Rust | Axum, Actix Web, Rocket, Laravel for Rust |
+| Java | Spring Boot (Maven or Gradle), Quarkus, Micronaut, a Java web app on Tomcat |
+| Other | A static site |
+
+Laravel for Go and Laravel for Rust (both in beta) are made by Laravel's own CLI (`laravel new --go` / `--rust`); New project installs the CLI (Services → Laravel CLI) and Go or Rust first when they're missing.
+
+The dialog is one screen: pick a template on the left (type to filter, ↑/↓ to move), name the project, press Enter. It opens on the template you used last. Its settings (PHP or Node.js version, database, services, the template's own questions) are on the right; HTTPS and the web server are under **More options**, and the footer says what gets installed first.
 
 ## Your own templates
 
@@ -98,6 +112,7 @@ done: "Ready at {{url}}. Register an account to try Breeze."
 | `requires.python` | | Lowest Python version (`"3.10"`) for Python projects. LampRabit's Python must be installed (checked before anything is created); `python` and `pip` are on PATH in steps, and `{{venv.python}}` is a virtual environment's Python. |
 | `requires.java` | | Lowest Java version (`"17"`) for Java projects. LampRabit's Java must be installed; steps and the dev server get `JAVA_HOME`. |
 | `requires.go`, `requires.rust` | | Lowest Go (`"1.22"`) or Rust (`"1.80"`) version. LampRabit's own must be installed; `go`, `cargo` and `rustc` are on PATH in steps and the dev server (Rust with LampRabit's rustup homes). |
+| `requires.tools` | | Command-line tools from the Services page that the steps run, by id: `[laravel-cli]`. New project installs the missing ones before anything else; their commands (`laravel`) are on PATH in steps and the dev server. |
 | `requires.node` | | `true` for JavaScript projects: the wizard asks for a Node.js version (from NVM) and a package manager, and the `{{pm.*}}` placeholders work. |
 | `database` | | `none` (default), `optional` (a switch, on when a database server is installed) or `required`. |
 | `engines` | | The database servers the project can be set up for: `mariadb`, `mysql`, `postgres`, `sqlite` (a file: `{{database}}` is then the path `database/database.sqlite`, and nothing is created up front). Default `[mariadb, mysql]`. With more than one installed, the wizard lets the user pick; write the config with the `db.*` placeholders so it works for each. |

@@ -42,6 +42,14 @@ describe("what a new project installs first", () => {
     expect(projectNeeds({ ...base, hasDatabase: false, withDb: true, template: optional }).installEngine).toBe("mariadb");
   });
 
+  it("installs the command-line tools a template runs, and Node.js for steps that always need it", () => {
+    // Laravel for Go: Go, the Laravel CLI, and Node.js for the CLI's npm install.
+    const laravelGo = { ...laravel!, usesPhp: false, nodeSteps: false, needsNode: true, minPhp: null, go: "1.27", tools: ["laravel-cli"], database: "optional" as const };
+    const plan = projectNeeds({ ...base, template: laravelGo, versions: {}, nodeVersions: [], withDb: false });
+    expect(plan.toInstall).toEqual([["node", null], ["go", "1.27"], ["laravel-cli", null]]);
+    expect(projectNeeds({ ...base, template: laravelGo, versions: { go: "1.27.4", "laravel-cli": "0.4.0" }, withDb: false }).toInstall).toEqual([]);
+  });
+
   it("installs the language, Node.js and the package manager picked", () => {
     const django = { ...laravel!, usesPhp: false, nodeSteps: false, python: "3.10", database: "none" as const };
     expect(projectNeeds({ ...base, template: django, versions: {}, pythonManager: "uv" }).toInstall).toEqual([

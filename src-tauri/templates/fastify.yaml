@@ -1,0 +1,60 @@
+schema: 1
+id: fastify
+name: Fastify
+description: A fast Node.js API with Fastify and its logger, restarted when you save.
+icon: zap
+color: zinc
+duration: npm · seconds
+requires:
+  node: true
+steps:
+  - name: Creating package.json
+    write:
+      path: package.json
+      content: |
+        {
+          "name": "{{project}}",
+          "version": "1.0.0",
+          "private": true,
+          "type": "module",
+          "scripts": {
+            "start": "node server.js",
+            "dev": "node --watch server.js"
+          }
+        }
+  - name: Creating server.js
+    write:
+      path: server.js
+      content: |
+        import Fastify from 'fastify'
+
+        const app = Fastify({ logger: true })
+
+        app.get('/', async () => ({ message: 'Hello from {{project}}' }))
+
+        // LampRabit passes the port it serves {{domain}} from.
+        const port = Number(process.env.PORT ?? 3000)
+        app.listen({ port, host: '127.0.0.1' }).catch((err) => {
+          app.log.error(err)
+          process.exit(1)
+        })
+  - name: Installing Fastify
+    run: "{{pm.add}} fastify"
+  - name: Ignoring node_modules in Git
+    write:
+      path: .gitignore
+      content: |
+        node_modules/
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Fastify project
+commands:
+  discover: [package.json]
+serve:
+  mode: dynamic
+  command: "{{pm.run}} dev"
+done: Start it from the Sites page; it's served at {{url}}.

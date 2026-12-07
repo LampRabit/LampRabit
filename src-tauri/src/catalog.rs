@@ -396,7 +396,9 @@ mod tests {
     #[test]
     #[ignore]
     fn write_ui_fixtures() {
-        let out = serde_json::json!({ "settings": Settings::default(), "catalog": catalog() });
+        // The built-in templates only: the folder for your own doesn't exist.
+        let templates = crate::templates::catalog(&crate::layout::Layout::new(std::env::temp_dir().join("lamprabit-fixtures-none"))).templates;
+        let out = serde_json::json!({ "settings": Settings::default(), "catalog": catalog(), "templates": templates });
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/screenshots/fixtures.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, serde_json::to_string_pretty(&out).unwrap()).unwrap();

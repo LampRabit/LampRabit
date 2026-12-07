@@ -130,6 +130,7 @@
         "title": "Package managers",
         "blurb": "Run them from LampRabit's terminal, or anywhere once LampRabit's commands are on PATH. npm comes with Node.js (pnpm and Yarn through corepack), pip with Python, Cargo with Rust; each project's Dependencies tab uses them.",
         "items": [
+          "laravel-cli",
           "composer",
           "bun",
           "deno",
@@ -1445,7 +1446,2927 @@
           "redis"
         ],
         "docs": null
+      },
+      {
+        "id": "laravel-cli",
+        "label": "Laravel CLI",
+        "blurb": "Laravel for PHP, Go and Rust",
+        "source": "Laravel's own CLI from GitHub (checksum checked); `laravel new` makes Laravel apps for PHP, Go and Rust, and `laravel` runs their commands",
+        "unavailable": null,
+        "needs": [],
+        "suggests": [],
+        "ports": [],
+        "local": false,
+        "uiPort": null,
+        "open": null,
+        "keywords": [
+          "laravel",
+          "go",
+          "golang",
+          "rust",
+          "artisan",
+          "installer"
+        ],
+        "docs": "https://github.com/laravel/cli-releases"
       }
     ]
-  }
+  },
+  "templates": [
+    {
+      "id": "blank",
+      "name": "Blank PHP",
+      "description": "An index.php to start from.",
+      "version": 1,
+      "icon": "code",
+      "color": "indigo",
+      "duration": "Instant",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": null
+    },
+    {
+      "id": "laravel",
+      "name": "Laravel",
+      "description": "Latest Laravel, bare or with a starter kit (React, Vue, Livewire), configured for your database and Mailpit.",
+      "version": 1,
+      "icon": "flame",
+      "color": "red",
+      "duration": "Composer · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": true,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.2",
+      "extensions": [
+        "ctype",
+        "fileinfo",
+        "mbstring",
+        "openssl",
+        "tokenizer",
+        "xml"
+      ],
+      "database": "optional",
+      "engines": [
+        "mariadb",
+        "mysql",
+        "postgres",
+        "sqlite"
+      ],
+      "variables": [
+        {
+          "id": "starter",
+          "label": "Starter kit",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "laravel/laravel",
+              "label": "None (a bare Laravel app)",
+              "when": null
+            },
+            {
+              "value": "laravel/react-starter-kit",
+              "label": "React (Inertia, TypeScript, Tailwind)",
+              "when": null
+            },
+            {
+              "value": "laravel/vue-starter-kit",
+              "label": "Vue (Inertia, TypeScript, Tailwind)",
+              "when": null
+            },
+            {
+              "value": "laravel/livewire-starter-kit",
+              "label": "Livewire (Flux UI, Tailwind)",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "laravel/laravel",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "testing",
+          "label": "Testing framework",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "phpunit",
+              "label": "PHPUnit",
+              "when": null
+            },
+            {
+              "value": "pest",
+              "label": "Pest",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "phpunit",
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "frontend",
+          "label": "Install and build the frontend (needed by the starter kits)",
+          "default": false,
+          "when": null
+        },
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": null
+    },
+    {
+      "id": "symfony",
+      "name": "Symfony",
+      "description": "A Symfony web app or a bare skeleton for APIs and microservices, with database and mailer set up.",
+      "version": 1,
+      "icon": "boxes",
+      "color": "zinc",
+      "duration": "Composer · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.2",
+      "extensions": [
+        "ctype",
+        "mbstring",
+        "tokenizer",
+        "xml"
+      ],
+      "database": "optional",
+      "engines": [
+        "mariadb",
+        "mysql",
+        "postgres"
+      ],
+      "variables": [
+        {
+          "id": "kind",
+          "label": "Project type",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "webapp",
+              "label": "Web app (Twig, Doctrine, forms, security, mailer)",
+              "when": null
+            },
+            {
+              "value": "skeleton",
+              "label": "Skeleton (APIs, microservices, console apps)",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "webapp",
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": null
+    },
+    {
+      "id": "wordpress",
+      "name": "WordPress",
+      "description": "Latest WordPress with wp-config.php ready.",
+      "version": 1,
+      "icon": "newspaper",
+      "color": "sky",
+      "duration": "Download · ~30 MB",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "7.4",
+      "extensions": [
+        "mysqli"
+      ],
+      "database": "optional",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [],
+      "risks": [],
+      "done": "Open the site to finish the WordPress installation (site title and admin account)."
+    },
+    {
+      "id": "cakephp",
+      "name": "CakePHP",
+      "description": "CakePHP 5 app skeleton, connected to your database.",
+      "version": 1,
+      "icon": "cake",
+      "color": "rose",
+      "duration": "Composer · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.1",
+      "extensions": [
+        "intl",
+        "mbstring",
+        "simplexml"
+      ],
+      "database": "optional",
+      "engines": [
+        "mariadb",
+        "mysql",
+        "postgres"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": null
+    },
+    {
+      "id": "codeigniter",
+      "name": "CodeIgniter",
+      "description": "CodeIgniter 4 app starter in development mode, with database and mail set up.",
+      "version": 1,
+      "icon": "flame-kindling",
+      "color": "orange",
+      "duration": "Composer · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.1",
+      "extensions": [
+        "intl",
+        "mbstring"
+      ],
+      "database": "optional",
+      "engines": [
+        "mariadb",
+        "mysql",
+        "postgres"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": null
+    },
+    {
+      "id": "drupal",
+      "name": "Drupal",
+      "description": "Drupal's recommended project, with the database settings filled in for the installer.",
+      "version": 1,
+      "icon": "droplet",
+      "color": "blue",
+      "duration": "Composer · a few minutes",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.3",
+      "extensions": [
+        "dom",
+        "gd",
+        "mbstring",
+        "simplexml",
+        "xml"
+      ],
+      "database": "optional",
+      "engines": [
+        "mariadb",
+        "mysql",
+        "postgres"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Open the site to run the Drupal installer; the database is already filled in."
+    },
+    {
+      "id": "magento",
+      "name": "Magento",
+      "description": "Magento Open Source (Mage-OS or Adobe's), installed with an admin account. Serve it with Apache.",
+      "version": 1,
+      "icon": "boxes",
+      "color": "orange",
+      "duration": "Composer and installer · 10–15 minutes, ~1 GB",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.3",
+      "extensions": [
+        "bcmath",
+        "ctype",
+        "curl",
+        "dom",
+        "fileinfo",
+        "gd",
+        "iconv",
+        "intl",
+        "mbstring",
+        "openssl",
+        "pdo_mysql",
+        "simplexml",
+        "soap",
+        "sockets",
+        "sodium",
+        "xsl",
+        "zip"
+      ],
+      "database": "required",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "source",
+          "label": "Download from",
+          "help": "Mage-OS is the open-source distribution of Magento and needs no account. Adobe's needs Marketplace access keys (commercemarketplace.adobe.com → My profile → Access Keys).",
+          "type": "choice",
+          "options": [
+            {
+              "value": "mage-os",
+              "label": "mage-os",
+              "when": null
+            },
+            {
+              "value": "adobe",
+              "label": "adobe",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "mage-os",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "public_key",
+          "label": "Adobe public key",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": null,
+          "when": "vars.source == adobe",
+          "required": true
+        },
+        {
+          "id": "private_key",
+          "label": "Adobe private key",
+          "help": "Saved in LampRabit's Composer settings, so later composer updates work too.",
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": null,
+          "when": "vars.source == adobe",
+          "required": true
+        },
+        {
+          "id": "search",
+          "label": "Search engine",
+          "help": "Magento needs OpenSearch for catalog search. \"none\" installs without it (search pages won't work); pick opensearch if one is running.",
+          "type": "choice",
+          "options": [
+            {
+              "value": "none",
+              "label": "none",
+              "when": null
+            },
+            {
+              "value": "opensearch",
+              "label": "opensearch",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "none",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "search_host",
+          "label": "OpenSearch host",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "127.0.0.1",
+          "when": "vars.search == opensearch",
+          "required": false
+        },
+        {
+          "id": "search_port",
+          "label": "OpenSearch port",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "9200",
+          "when": "vars.search == opensearch",
+          "required": false
+        },
+        {
+          "id": "admin_user",
+          "label": "Admin username",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "admin",
+          "when": null,
+          "required": true
+        },
+        {
+          "id": "admin_password",
+          "label": "Admin password",
+          "help": "At least 7 characters with letters and numbers.",
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "admin12345",
+          "when": null,
+          "required": true
+        },
+        {
+          "id": "admin_email",
+          "label": "Admin email",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "admin@example.com",
+          "when": null,
+          "required": true
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "no-2fa",
+          "label": "Turn off two-factor sign-in for the admin (local use)",
+          "default": true,
+          "when": "vars.source == mage-os"
+        },
+        {
+          "id": "no-2fa-adobe",
+          "label": "Turn off two-factor sign-in for the admin (local use)",
+          "default": true,
+          "when": "vars.source == adobe"
+        },
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Shop at {{url}}, admin at {{url}}/admin ({{vars.admin_user}} / {{vars.admin_password}}). Magento serves from pub/ and needs Apache's .htaccess rules, so keep this site on Apache."
+    },
+    {
+      "id": "statamic",
+      "name": "Statamic",
+      "description": "Flat-file CMS on Laravel, no database needed.",
+      "version": 1,
+      "icon": "zap",
+      "color": "pink",
+      "duration": "Composer · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.2",
+      "extensions": [
+        "ctype",
+        "fileinfo",
+        "mbstring",
+        "openssl",
+        "tokenizer",
+        "xml"
+      ],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Create your first user with php please make:user in the project's terminal, then sign in at {{url}}/cp."
+    },
+    {
+      "id": "slim",
+      "name": "Slim",
+      "description": "Slim's skeleton app, a PHP micro-framework for APIs and small sites, served by PHP.",
+      "version": 1,
+      "icon": "droplet",
+      "color": "teal",
+      "duration": "Composer · under a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.1",
+      "extensions": [
+        "json",
+        "mbstring"
+      ],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Ready at {{url}}."
+    },
+    {
+      "id": "yii",
+      "name": "Yii",
+      "description": "Yii 2's basic application, with Gii and the debug toolbar, configured for your database and Mailpit.",
+      "version": 1,
+      "icon": "boxes",
+      "color": "blue",
+      "duration": "Composer · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": true,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": "8.1",
+      "extensions": [
+        "mbstring",
+        "intl",
+        "ctype"
+      ],
+      "database": "optional",
+      "engines": [
+        "mariadb",
+        "mysql",
+        "postgres"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Ready at {{url}}. Gii (code generator) is at {{url}}/index.php?r=gii."
+    },
+    {
+      "id": "vite",
+      "name": "Vite",
+      "description": "React, Vue, Svelte, Solid and more on Vite's dev server, with hot reload.",
+      "version": 1,
+      "icon": "zap",
+      "color": "indigo",
+      "duration": "npm · under a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": true,
+      "needsNode": true,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "framework",
+          "label": "Framework",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "vanilla",
+              "label": "Vanilla",
+              "when": null
+            },
+            {
+              "value": "vue",
+              "label": "Vue",
+              "when": null
+            },
+            {
+              "value": "react",
+              "label": "React",
+              "when": null
+            },
+            {
+              "value": "react-compiler",
+              "label": "React with React Compiler",
+              "when": null
+            },
+            {
+              "value": "preact",
+              "label": "Preact",
+              "when": null
+            },
+            {
+              "value": "lit",
+              "label": "Lit",
+              "when": null
+            },
+            {
+              "value": "svelte",
+              "label": "Svelte",
+              "when": null
+            },
+            {
+              "value": "solid",
+              "label": "Solid",
+              "when": null
+            },
+            {
+              "value": "qwik",
+              "label": "Qwik",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "react",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "typescript",
+          "label": "TypeScript",
+          "help": null,
+          "type": "bool",
+          "options": [],
+          "on": "-ts",
+          "off": "",
+          "flag": null,
+          "separator": null,
+          "default": "true",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "linter",
+          "label": "Linter",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "--no-eslint",
+              "label": "Oxlint (create-vite's default)",
+              "when": null
+            },
+            {
+              "value": "--eslint",
+              "label": "ESLint",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "--no-eslint",
+          "when": "vars.framework == react",
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}} with hot reload."
+    },
+    {
+      "id": "nextjs",
+      "name": "Next.js",
+      "description": "Next.js with your choice of language, router, styling and linter.",
+      "version": 1,
+      "icon": "layers",
+      "color": "zinc",
+      "duration": "npm · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "language",
+          "label": "Language",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "--ts",
+              "label": "TypeScript",
+              "when": null
+            },
+            {
+              "value": "--js",
+              "label": "JavaScript",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "--ts",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "router",
+          "label": "Router",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "--app",
+              "label": "App Router (recommended)",
+              "when": null
+            },
+            {
+              "value": "--no-app",
+              "label": "Pages Router",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "--app",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "linter",
+          "label": "Linter",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "--eslint",
+              "label": "ESLint",
+              "when": null
+            },
+            {
+              "value": "--biome",
+              "label": "Biome",
+              "when": null
+            },
+            {
+              "value": "--no-linter",
+              "label": "None",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "--eslint",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "tailwind",
+          "label": "Tailwind CSS",
+          "help": null,
+          "type": "bool",
+          "options": [],
+          "on": "--tailwind",
+          "off": "--no-tailwind",
+          "flag": null,
+          "separator": null,
+          "default": "true",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "src_dir",
+          "label": "Put the code in a src/ folder",
+          "help": null,
+          "type": "bool",
+          "options": [],
+          "on": "--src-dir",
+          "off": "--no-src-dir",
+          "flag": null,
+          "separator": null,
+          "default": "false",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "compiler",
+          "label": "React Compiler",
+          "help": null,
+          "type": "bool",
+          "options": [],
+          "on": "--react-compiler",
+          "off": "--no-react-compiler",
+          "flag": null,
+          "separator": null,
+          "default": "false",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "alias",
+          "label": "Import alias",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "@/*",
+          "when": null,
+          "required": true
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "nuxt",
+      "name": "Nuxt",
+      "description": "Nuxt, the Vue framework for full-stack apps, with the modules you pick.",
+      "version": 1,
+      "icon": "layers",
+      "color": "teal",
+      "duration": "npm · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "starter",
+          "label": "Starter",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "minimal",
+              "label": "Minimal (a single app.vue)",
+              "when": null
+            },
+            {
+              "value": "content",
+              "label": "Content-driven website (Nuxt Content)",
+              "when": null
+            },
+            {
+              "value": "ui",
+              "label": "Nuxt UI",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "minimal",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "modules",
+          "label": "Official modules",
+          "help": null,
+          "type": "multi",
+          "options": [
+            {
+              "value": "@nuxt/eslint",
+              "label": "ESLint",
+              "when": null
+            },
+            {
+              "value": "@nuxt/image",
+              "label": "Image",
+              "when": null
+            },
+            {
+              "value": "@nuxt/fonts",
+              "label": "Fonts",
+              "when": null
+            },
+            {
+              "value": "@nuxt/icon",
+              "label": "Icon",
+              "when": null
+            },
+            {
+              "value": "@nuxt/scripts",
+              "label": "Scripts",
+              "when": null
+            },
+            {
+              "value": "@nuxt/test-utils",
+              "label": "Test utils",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": "--modules \"{value}\"",
+          "separator": ",",
+          "default": null,
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "sveltekit",
+      "name": "SvelteKit",
+      "description": "SvelteKit from Svelte's own CLI (sv), with your choice of template, types and add-ons.",
+      "version": 1,
+      "icon": "flame-kindling",
+      "color": "orange",
+      "duration": "npm · under a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "template",
+          "label": "Template",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "minimal",
+              "label": "Minimal",
+              "when": null
+            },
+            {
+              "value": "demo",
+              "label": "Demo app (a game and a few pages)",
+              "when": null
+            },
+            {
+              "value": "library",
+              "label": "Library (a Svelte package)",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "minimal",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "types",
+          "label": "Type checking",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "--types ts",
+              "label": "TypeScript",
+              "when": null
+            },
+            {
+              "value": "--types jsdoc",
+              "label": "JSDoc comments",
+              "when": null
+            },
+            {
+              "value": "--no-types",
+              "label": "None",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "--types ts",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "addons",
+          "label": "Add-ons",
+          "help": null,
+          "type": "multi",
+          "options": [
+            {
+              "value": "tailwindcss=plugins:none",
+              "label": "Tailwind CSS",
+              "when": null
+            },
+            {
+              "value": "eslint",
+              "label": "ESLint",
+              "when": null
+            },
+            {
+              "value": "prettier",
+              "label": "Prettier",
+              "when": null
+            },
+            {
+              "value": "vitest=usages:unit",
+              "label": "Vitest",
+              "when": null
+            },
+            {
+              "value": "playwright=demo:no",
+              "label": "Playwright",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": "{value}",
+          "separator": " ",
+          "default": null,
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}} with hot reload."
+    },
+    {
+      "id": "react-router",
+      "name": "React Router",
+      "description": "A full-stack React app with React Router's framework mode (formerly Remix), server rendering and Tailwind.",
+      "version": 1,
+      "icon": "layers",
+      "color": "red",
+      "duration": "npm · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}} with hot reload."
+    },
+    {
+      "id": "angular",
+      "name": "Angular",
+      "description": "An Angular app from the Angular CLI, with your choice of styles and server rendering.",
+      "version": 1,
+      "icon": "layers",
+      "color": "rose",
+      "duration": "npm · about a minute (Node.js 22.22, 24.15 or newer)",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "style",
+          "label": "Stylesheets",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "css",
+              "label": "CSS",
+              "when": null
+            },
+            {
+              "value": "scss",
+              "label": "Sass (SCSS)",
+              "when": null
+            },
+            {
+              "value": "less",
+              "label": "Less",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "css",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "ssr",
+          "label": "Server-side rendering",
+          "help": null,
+          "type": "bool",
+          "options": [],
+          "on": "--ssr",
+          "off": "--no-ssr",
+          "flag": null,
+          "separator": null,
+          "default": "false",
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}} with hot reload."
+    },
+    {
+      "id": "astro",
+      "name": "Astro",
+      "description": "Astro for content sites and islands, with the integrations you pick.",
+      "version": 1,
+      "icon": "zap",
+      "color": "orange",
+      "duration": "npm · under a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "starter",
+          "label": "Starter",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "minimal",
+              "label": "Minimal",
+              "when": null
+            },
+            {
+              "value": "basics",
+              "label": "Basics (a starter page and layout)",
+              "when": null
+            },
+            {
+              "value": "blog",
+              "label": "Blog",
+              "when": null
+            },
+            {
+              "value": "portfolio",
+              "label": "Portfolio",
+              "when": null
+            },
+            {
+              "value": "starlight",
+              "label": "Documentation site (Starlight)",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "minimal",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "integrations",
+          "label": "Integrations",
+          "help": null,
+          "type": "multi",
+          "options": [
+            {
+              "value": "react",
+              "label": "React",
+              "when": null
+            },
+            {
+              "value": "vue",
+              "label": "Vue",
+              "when": null
+            },
+            {
+              "value": "svelte",
+              "label": "Svelte",
+              "when": null
+            },
+            {
+              "value": "solid",
+              "label": "Solid",
+              "when": null
+            },
+            {
+              "value": "preact",
+              "label": "Preact",
+              "when": null
+            },
+            {
+              "value": "tailwind",
+              "label": "Tailwind CSS",
+              "when": null
+            },
+            {
+              "value": "mdx",
+              "label": "MDX",
+              "when": null
+            },
+            {
+              "value": "sitemap",
+              "label": "Sitemap",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": "--add {value}",
+          "separator": ",",
+          "default": null,
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "express",
+      "name": "Express",
+      "description": "A small Express API in server.js, restarted when you save.",
+      "version": 1,
+      "icon": "box",
+      "color": "amber",
+      "duration": "npm · seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": true,
+      "needsNode": true,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "fastify",
+      "name": "Fastify",
+      "description": "A fast Node.js API with Fastify and its logger, restarted when you save.",
+      "version": 1,
+      "icon": "zap",
+      "color": "zinc",
+      "duration": "npm · seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "hono",
+      "name": "Hono",
+      "description": "A small, fast TypeScript API with Hono on Node.js, restarted when you save.",
+      "version": 1,
+      "icon": "flame",
+      "color": "amber",
+      "duration": "npm · under a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "nestjs",
+      "name": "NestJS",
+      "description": "A NestJS API, restarted when you save.",
+      "version": 1,
+      "icon": "boxes",
+      "color": "rose",
+      "duration": "npm · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "language",
+          "label": "Language",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "TypeScript",
+              "label": "TypeScript",
+              "when": null
+            },
+            {
+              "value": "JavaScript",
+              "label": "JavaScript",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "TypeScript",
+          "when": null,
+          "required": false
+        },
+        {
+          "id": "tests",
+          "label": "Generate test files",
+          "help": null,
+          "type": "bool",
+          "options": [],
+          "on": "",
+          "off": "--skip-tests",
+          "flag": null,
+          "separator": null,
+          "default": "true",
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "adonisjs",
+      "name": "AdonisJS",
+      "description": "AdonisJS, the full-stack TypeScript framework, from one of its starter kits.",
+      "version": 1,
+      "icon": "boxes",
+      "color": "indigo",
+      "duration": "npm · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": true,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "kit",
+          "label": "Starter kit",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "web",
+              "label": "Web (Edge templates, sessions, Vite)",
+              "when": null
+            },
+            {
+              "value": "api",
+              "label": "API (JSON, access tokens)",
+              "when": null
+            },
+            {
+              "value": "slim",
+              "label": "Slim (the smallest app)",
+              "when": null
+            },
+            {
+              "value": "inertia",
+              "label": "Inertia (React or Vue pages)",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "web",
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "django",
+      "name": "Django",
+      "description": "A Django project in its own virtual environment, with the admin and SQLite ready.",
+      "version": 1,
+      "icon": "leaf",
+      "color": "green",
+      "duration": "pip, uv or conda · under a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": "3.10",
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "api",
+          "label": "API",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "none",
+              "label": "None",
+              "when": null
+            },
+            {
+              "value": "drf",
+              "label": "Django REST framework",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "none",
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}. For the admin at {{url}}/admin/, create a user in the project's terminal with {{venv.python}} manage.py createsuperuser."
+    },
+    {
+      "id": "flask",
+      "name": "Flask",
+      "description": "A small Flask app in app.py, in its own virtual environment, reloaded when you save.",
+      "version": 1,
+      "icon": "terminal",
+      "color": "zinc",
+      "duration": "pip, uv or conda · seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": "3.10",
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "db",
+          "label": "Database layer",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "none",
+              "label": "None",
+              "when": null
+            },
+            {
+              "value": "sqlalchemy",
+              "label": "Flask-SQLAlchemy (SQLite to start)",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "none",
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "fastapi",
+      "name": "FastAPI",
+      "description": "A FastAPI app in main.py with interactive docs, run by Uvicorn and reloaded when you save.",
+      "version": 1,
+      "icon": "zap",
+      "color": "teal",
+      "duration": "pip, uv or conda · under a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": "3.10",
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}, with interactive docs at {{url}}/docs."
+    },
+    {
+      "id": "litestar",
+      "name": "Litestar",
+      "description": "A fast, typed Python API with Litestar, reloaded when you save, with OpenAPI docs.",
+      "version": 1,
+      "icon": "terminal",
+      "color": "amber",
+      "duration": "pip, uv or conda · seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": "3.10",
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}, with API docs at {{url}}/schema."
+    },
+    {
+      "id": "streamlit",
+      "name": "Streamlit",
+      "description": "A Python data app with Streamlit, rerun when you save; pandas and charts included.",
+      "version": 1,
+      "icon": "layers",
+      "color": "rose",
+      "duration": "pip, uv or conda · about a minute",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": "3.10",
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "spring-boot",
+      "name": "Spring Boot",
+      "description": "A Spring Boot web app from Spring Initializr (Maven, with DevTools), run with its Maven wrapper.",
+      "version": 1,
+      "icon": "coffee",
+      "color": "green",
+      "duration": "Maven · a few minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": "17",
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "package",
+          "label": "Java package",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "com.example.app",
+          "when": null,
+          "required": true
+        },
+        {
+          "id": "deps",
+          "label": "Dependencies",
+          "help": null,
+          "type": "multi",
+          "options": [
+            {
+              "value": "validation",
+              "label": "Validation",
+              "when": null
+            },
+            {
+              "value": "data-jpa",
+              "label": "Spring Data JPA",
+              "when": null
+            },
+            {
+              "value": "security",
+              "label": "Spring Security",
+              "when": null
+            },
+            {
+              "value": "actuator",
+              "label": "Actuator (health and metrics)",
+              "when": null
+            },
+            {
+              "value": "thymeleaf",
+              "label": "Thymeleaf",
+              "when": null
+            },
+            {
+              "value": "lombok",
+              "label": "Lombok",
+              "when": null
+            },
+            {
+              "value": "mysql",
+              "label": "MySQL / MariaDB driver",
+              "when": null
+            },
+            {
+              "value": "postgresql",
+              "label": "PostgreSQL driver",
+              "when": null
+            },
+            {
+              "value": "h2",
+              "label": "H2 (in-memory database)",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": ",{value}",
+          "separator": ",",
+          "default": null,
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page (the first start compiles it); it's served at {{url}}."
+    },
+    {
+      "id": "spring-boot-gradle",
+      "name": "Spring Boot (Gradle)",
+      "description": "A Spring Boot web app from Spring Initializr built with Gradle instead of Maven (with DevTools), run with its Gradle wrapper.",
+      "version": 1,
+      "icon": "coffee",
+      "color": "green",
+      "duration": "Gradle · a few minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": "17",
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "package",
+          "label": "Java package",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "com.example.app",
+          "when": null,
+          "required": true
+        },
+        {
+          "id": "dsl",
+          "label": "Build script",
+          "help": null,
+          "type": "choice",
+          "options": [
+            {
+              "value": "gradle-project",
+              "label": "Groovy (build.gradle)",
+              "when": null
+            },
+            {
+              "value": "gradle-project-kotlin",
+              "label": "Kotlin (build.gradle.kts)",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "gradle-project",
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page (the first start compiles it); it's served at {{url}}."
+    },
+    {
+      "id": "quarkus",
+      "name": "Quarkus",
+      "description": "A Quarkus app from code.quarkus.io (Maven), with live reload in dev mode and the Dev UI.",
+      "version": 1,
+      "icon": "coffee",
+      "color": "blue",
+      "duration": "Maven · a few minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": "17",
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "group",
+          "label": "Group id",
+          "help": null,
+          "type": "text",
+          "options": [],
+          "on": null,
+          "off": null,
+          "flag": null,
+          "separator": null,
+          "default": "com.example",
+          "when": null,
+          "required": true
+        },
+        {
+          "id": "extensions",
+          "label": "Extensions",
+          "help": null,
+          "type": "multi",
+          "options": [
+            {
+              "value": "hibernate-orm-panache",
+              "label": "Hibernate ORM with Panache",
+              "when": null
+            },
+            {
+              "value": "jdbc-postgresql",
+              "label": "PostgreSQL driver",
+              "when": null
+            },
+            {
+              "value": "jdbc-mysql",
+              "label": "MySQL / MariaDB driver",
+              "when": null
+            },
+            {
+              "value": "hibernate-validator",
+              "label": "Validation",
+              "when": null
+            },
+            {
+              "value": "smallrye-openapi",
+              "label": "OpenAPI and Swagger UI",
+              "when": null
+            },
+            {
+              "value": "smallrye-health",
+              "label": "Health checks",
+              "when": null
+            },
+            {
+              "value": "qute",
+              "label": "Qute templates",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": "&e={value}",
+          "separator": "",
+          "default": null,
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page (the first start compiles it); it's served at {{url}}, with the Dev UI at {{url}}/q/dev-ui."
+    },
+    {
+      "id": "micronaut",
+      "name": "Micronaut",
+      "description": "A Micronaut app from Micronaut Launch (Maven), fast to start, run with its Maven wrapper.",
+      "version": 1,
+      "icon": "coffee",
+      "color": "zinc",
+      "duration": "Maven · a few minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": "25",
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [
+        {
+          "id": "features",
+          "label": "Features",
+          "help": null,
+          "type": "multi",
+          "options": [
+            {
+              "value": "data-jdbc",
+              "label": "Micronaut Data JDBC",
+              "when": null
+            },
+            {
+              "value": "postgres",
+              "label": "PostgreSQL driver",
+              "when": null
+            },
+            {
+              "value": "mysql",
+              "label": "MySQL / MariaDB driver",
+              "when": null
+            },
+            {
+              "value": "validation",
+              "label": "Validation",
+              "when": null
+            },
+            {
+              "value": "openapi",
+              "label": "OpenAPI",
+              "when": null
+            },
+            {
+              "value": "management",
+              "label": "Health and management endpoints",
+              "when": null
+            }
+          ],
+          "on": null,
+          "off": null,
+          "flag": "&features={value}",
+          "separator": "",
+          "default": null,
+          "when": null,
+          "required": false
+        }
+      ],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page (the first start compiles it); it's served at {{url}}."
+    },
+    {
+      "id": "java-webapp",
+      "name": "Java web app (Tomcat)",
+      "description": "A plain servlet web app (WEB-INF and a JSP page) served by Tomcat, no build needed.",
+      "version": 1,
+      "icon": "coffee",
+      "color": "amber",
+      "duration": "seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": "17",
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Install and start Tomcat (Services → Web and app servers); {{url}} is served by it. Pages and classes reload when they change."
+    },
+    {
+      "id": "go",
+      "name": "Go web server",
+      "description": "A small net/http server in main.go, with no dependencies, run with go run.",
+      "version": 1,
+      "icon": "box",
+      "color": "sky",
+      "duration": "seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": "1.22",
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "gin",
+      "name": "Gin",
+      "description": "A Go API with the Gin framework, run with go run.",
+      "version": 1,
+      "icon": "zap",
+      "color": "sky",
+      "duration": "go get · seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": "1.22",
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "echo",
+      "name": "Echo",
+      "description": "A Go API with the Echo framework, run with go run.",
+      "version": 1,
+      "icon": "zap",
+      "color": "teal",
+      "duration": "go get · seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": "1.23",
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "fiber",
+      "name": "Fiber",
+      "description": "A Go API with Fiber, the Express-style framework, run with go run.",
+      "version": 1,
+      "icon": "zap",
+      "color": "indigo",
+      "duration": "go get · seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": "1.25",
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "chi",
+      "name": "Chi",
+      "description": "A Go server with the chi router on the standard library's net/http, run with go run.",
+      "version": 1,
+      "icon": "box",
+      "color": "zinc",
+      "duration": "go get · seconds",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": "1.22",
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "laravel-go",
+      "name": "Laravel for Go",
+      "description": "Laravel's full-stack framework in Go (beta), with Inertia, React, TypeScript and Tailwind, made by the Laravel CLI.",
+      "version": 1,
+      "icon": "flame",
+      "color": "sky",
+      "duration": "Laravel CLI, Go and npm · a few minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": true,
+      "python": null,
+      "java": null,
+      "go": "1.27",
+      "rust": null,
+      "tools": [
+        "laravel-cli"
+      ],
+      "minPhp": null,
+      "extensions": [],
+      "database": "optional",
+      "engines": [
+        "postgres"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}. Laravel for Go is in beta."
+    },
+    {
+      "id": "axum",
+      "name": "Axum",
+      "description": "A Rust web server with Axum and Tokio, run with cargo run.",
+      "version": 1,
+      "icon": "flame",
+      "color": "orange",
+      "duration": "Cargo · a few minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": "1.80",
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "actix",
+      "name": "Actix Web",
+      "description": "A Rust web server with Actix Web, run with cargo run.",
+      "version": 1,
+      "icon": "flame",
+      "color": "rose",
+      "duration": "Cargo · a few minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": "1.80",
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "rocket",
+      "name": "Rocket",
+      "description": "A Rust web framework with type-safe routes, run with cargo run.",
+      "version": 1,
+      "icon": "flame-kindling",
+      "color": "red",
+      "duration": "Cargo · a few minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": "1.80",
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page; it's served at {{url}}."
+    },
+    {
+      "id": "laravel-rust",
+      "name": "Laravel for Rust",
+      "description": "Laravel's full-stack framework in Rust (beta), with Inertia, React, TypeScript and Tailwind, made by the Laravel CLI.",
+      "version": 1,
+      "icon": "flame",
+      "color": "orange",
+      "duration": "Laravel CLI, Cargo and npm · several minutes the first time",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": true,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": "1.99",
+      "tools": [
+        "laravel-cli"
+      ],
+      "minPhp": null,
+      "extensions": [],
+      "database": "optional",
+      "engines": [
+        "postgres"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": "Start it from the Sites page (the first start compiles it); it's served at {{url}}. Laravel for Rust is in beta."
+    },
+    {
+      "id": "static",
+      "name": "Static site",
+      "description": "Plain HTML, no PHP.",
+      "version": 1,
+      "icon": "file",
+      "color": "amber",
+      "duration": "Instant",
+      "source": "builtin",
+      "path": null,
+      "usesPhp": false,
+      "usesNode": false,
+      "nodeSteps": false,
+      "needsNode": false,
+      "python": null,
+      "java": null,
+      "go": null,
+      "rust": null,
+      "tools": [],
+      "minPhp": null,
+      "extensions": [],
+      "database": "none",
+      "engines": [
+        "mariadb",
+        "mysql"
+      ],
+      "variables": [],
+      "optionalSteps": [
+        {
+          "id": "git",
+          "label": "Initialise a Git repository",
+          "default": false,
+          "when": null
+        }
+      ],
+      "risks": [],
+      "done": null
+    }
+  ]
 }

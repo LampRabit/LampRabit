@@ -20,7 +20,7 @@ It talks to the running app, so everything goes through the same code as the but
 | `lamprabit project open <name>` | Its site, in the browser |
 | `lamprabit project edit <name>` | Its folder, in your editor (Settings → General → Editor command) |
 | `lamprabit terminal [<project>]` | A terminal in the project (or `www`) with LampRabit's `php`, `composer`… first on PATH |
-| `lamprabit project create <name> --template <id> [--php <v>] [--database <db>]` | A new project from a template (`lamprabit templates` lists them) |
+| `lamprabit project create <name> --template <id> [--php <v>] [--database <db>] [--engine <server>]` | A new project from a template (`lamprabit templates` lists them). What the template needs and isn't installed (PHP, Node.js, its language, CLI tools such as the Laravel CLI, the database server) is installed first, as New project does; `--engine` picks `mariadb`, `mysql`, `postgres` or `sqlite` |
 | `lamprabit template show <id>` | A template's YAML (yours or built-in), to start a new one from |
 | `lamprabit template example` | The annotated example: every step kind and placeholder |
 | `lamprabit template from <project>` | A draft template that recreates a project's setup (Git remote, packages, `.env`, database, dev server…) |

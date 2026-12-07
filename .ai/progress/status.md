@@ -1,17 +1,21 @@
 # Current status
 
-Last updated 2026-11-29. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
+Last updated 2026-12-03. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
+
+## Today (2026-12-03): phase 30, uncommitted
+
+[Plan](../plans/active/phase-30-frameworks-new-project.md), [session](../sessions/2026-12-03-frameworks-new-project.md). 19 new templates (every language), Laravel for Go and Rust through the Laravel CLI (a bundled service), `requires.tools`, and New Project as one screen. Waiting for the user to try it (their first Laravel for Go run hit an engine bug, now fixed). Also done, uncommitted: CLI/MCP `project create` installs what's missing, update checks cover every service file (KarotX, Laravel CLI), smoke installs NVM and has no keyring step. KarotX v0.2.1 is published. Smoke run 47147439651: Windows and Intel macOS failed only on n8n/NVM (fixed); re-run after the commit.
 
 ## Released
 
 - **0.7.0** is the current stable release, published as Latest on 2026-11-29 (tag `v0.7.0` on `c306d9e`, PR #26, 15 installers). Its notes are the 0.7.0 section of `CHANGELOG.md`. The docs and screenshots for it were merged afterwards (PR #27, `af3e373`); `main` and `dev-1.0` are level.
-- **Changes since 0.7.0** go in [docs/since-0.7.md](../../docs/since-0.7.md), one user-facing line per feature or fix, in the same session (`since-0.6.md` became the CHANGELOG section and was removed). Nothing has been added since the release yet.
-- Since 0.7.0 on `dev-1.0` (uncommitted): PHP as YAML (phase 27 E7g) and phase 29 complete.
+- **Changes since 0.7.0** go in [docs/since-0.7.md](../../docs/since-0.7.md), one user-facing line per feature or fix, in the same session (`since-0.6.md` became the CHANGELOG section and was removed).
+- Since 0.7.0 on `dev-1.0`: PHP as YAML (phase 27 E7g) and phase 29, committed 2026-12-03 (`git log`); phase 30 uncommitted.
 - Still open from 0.6.0: macOS checks by hand (Redis, Memcached, MySQL, folder names with spaces, CA removal, no leftover processes after quitting).
 
 ## Next
 
-PHP moved to YAML on 2026-11-29 (uncommitted); phase 27 has nothing left before 1.0 except ngrok, which stays in Rust, and `scope: project`/adapters, which go with phase 29. The marketplace (step D) waits for a stable 1.0. Also waiting: KarotX 0.2.1 (key-file fallback when there's no keychain), phase 29's next steps (try it in the app, disconnect, more framework adapters), then the roadmap order below.
+Phase 27 has nothing left before 1.0 except ngrok, which stays in Rust, and `scope: project`/adapters, which go with phase 29. The marketplace (step D) waits for a stable 1.0. Also waiting: phase 29's next steps (try it in the app, more framework adapters), then the roadmap order below.
 
 ## In progress: phase 27, pluggable services (branch `dev-1.0`)
 

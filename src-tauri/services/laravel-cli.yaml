@@ -1,0 +1,26 @@
+schema: 1
+id: laravel-cli
+kind: cli
+name: Laravel CLI
+category: packages
+blurb: Laravel for PHP, Go and Rust
+origin: Laravel's own CLI from GitHub (checksum checked); `laravel new` makes Laravel apps for PHP, Go and Rust, and `laravel` runs their commands
+homepage: https://laravel.com
+license: MIT
+docs: https://github.com/laravel/cli-releases
+keywords: [laravel, go, golang, rust, artisan, installer]
+
+source:
+  github: laravel/cli-releases
+  versions: newest
+  assets:
+    windows-x64: { file: laravel-cli-x86_64-pc-windows-msvc.zip, archive: zip }
+    windows-arm64: { file: laravel-cli-aarch64-pc-windows-msvc.zip, archive: zip }
+    linux-x64: { file: laravel-cli-x86_64-unknown-linux-gnu.tar.xz, archive: tarxz }
+    linux-arm64: { file: laravel-cli-aarch64-unknown-linux-gnu.tar.xz, archive: tarxz }
+    macos-x64: { file: laravel-cli-x86_64-apple-darwin.tar.xz, archive: tarxz }
+    macos-arm64: { file: laravel-cli-aarch64-apple-darwin.tar.xz, archive: tarxz }
+binary: "laravel{{exe}}"
+
+commands:
+  - { name: laravel, program: "{{home}}/laravel{{exe}}" }

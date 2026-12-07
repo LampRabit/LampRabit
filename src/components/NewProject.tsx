@@ -7,11 +7,11 @@ import {
   AlertTriangle,
   Download,
   ArrowLeft,
-  ArrowRight,
   Box,
   Boxes,
   Cake,
   Check,
+  ChevronRight,
   Code2,
   Coffee,
   Droplet,
@@ -99,6 +99,24 @@ function holds(condition: string | null, values: Record<string, string>) {
 
 type Phase = { kind: "form" } | { kind: "running" } | { kind: "done"; url: string; note: string | null } | { kind: "failed"; error: string };
 
+/** The template list's groups, in this order. */
+const LANGUAGES = { php: "PHP", js: "JavaScript", python: "Python", go: "Go", rust: "Rust", java: "Java", other: "Other" } as const;
+type Language = keyof typeof LANGUAGES;
+
+/** A template's group: its main language (Laravel for Go is Go, though its steps run npm). */
+export function languageOf(t: Pick<ProjectTemplate, "usesPhp" | "usesNode" | "python" | "go" | "rust" | "java">): Language {
+  if (t.usesPhp) return "php";
+  if (t.go) return "go";
+  if (t.rust) return "rust";
+  if (t.python) return "python";
+  if (t.java) return "java";
+  if (t.usesNode) return "js";
+  return "other";
+}
+
+/** The template picked last time, so a second project of the same kind is a name and Enter. */
+const LAST_TEMPLATE = "lamprabit.newProject.template";
+
 export default function NewProject() {
   const open = useAppStore((s) => s.newProjectOpen);
   const setOpen = useAppStore((s) => s.setNewProjectOpen);
@@ -129,28 +147,23 @@ export default function NewProject() {
   // Other services to connect, one per role (cache, mail, storage, search): role -> service.
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [phase, setPhase] = useState<Phase>({ kind: "form" });
-  const [stepAt, setStepAt] = useState(0);
   const [steps, setSteps] = useState<string[]>([]);
   const [output, setOutput] = useState<string[]>([]);
   const outputEnd = useRef<HTMLDivElement>(null);
-  const [templateFilter, setTemplateFilter] = useState<"all" | "php" | "node" | "python" | "go" | "java" | "other">("all");
+  const nameInput = useRef<HTMLInputElement>(null);
   const [templateSearch, setTemplateSearch] = useState("");
+  // HTTPS and the web server: set once in Settings, rarely changed per project.
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const templates = catalog.data?.templates ?? [];
   const template: ProjectTemplate | undefined = templates.find((t) => t.id === templateId) ?? templates[0];
-  const filteredTemplates = useMemo(() => {
+  // The list, grouped by language, filtered by the search (name, description, id, language).
+  const groups = useMemo(() => {
     const q = templateSearch.trim().toLowerCase();
-    return templates.filter((t) => {
-      if (templateFilter === "php" && !t.usesPhp) return false;
-      if (templateFilter === "node" && !t.usesNode) return false;
-      if (templateFilter === "python" && !t.python) return false;
-      if (templateFilter === "go" && !t.go) return false;
-      if (templateFilter === "java" && !t.java) return false;
-      if (templateFilter === "other" && (t.usesPhp || t.usesNode || t.python || t.go || t.java)) return false;
-      if (q && ![t.name, t.description ?? "", t.id].some((f) => f.toLowerCase().includes(q))) return false;
-      return true;
-    });
-  }, [templates, templateFilter, templateSearch]);
+    const shown = templates.filter((t) => !q || [t.name, t.description ?? "", t.id, LANGUAGES[languageOf(t)]].some((f) => f.toLowerCase().includes(q)));
+    return (Object.keys(LANGUAGES) as Language[]).map((l) => [l, shown.filter((t) => languageOf(t) === l)] as const).filter(([, list]) => list.length > 0);
+  }, [templates, templateSearch]);
+  const listed = groups.flatMap(([, list]) => list);
   const phpVersions = installed.data?.find((i) => i.runtime === "php")?.versions ?? [];
   // The installed servers this template can use, the default database first.
   const engines = (template?.engines ?? ["mariadb", "mysql"])
@@ -165,16 +178,12 @@ export default function NewProject() {
   const nameError = name && !validName(name) ? "Letters, numbers, dashes and underscores; start with a letter or number." : taken ? "A folder with this name already exists in www." : null;
   const needsPhp = !!template?.usesPhp && phpVersions.length === 0;
   const nodeVersions = nodeStatus.data?.installed ?? [];
-  const needsNode = !!template?.usesNode && !nodeStatus.isLoading && nodeVersions.length === 0;
-  // Python and Java templates run on LampRabit's own versions.
-  const languageMissing = (["python", "java", "go", "rust"] as const).find((l) => template?.[l] && !settings.data?.versions[l]);
   const phpInUse = php ?? settings.data?.versions.php ?? null;
   const phpTooOld = !!template?.minPhp && !!phpInUse && !atLeast(phpInUse, template.minPhp);
   const dbUse = template?.database ?? "none";
   // What's missing is installed at the start of Create instead of blocking it: PHP, Node.js
   // (NVM first), the template's language, uv/Conda/Bun when picked, and a database server
   // (the default one when the template can use it).
-  const languagesMissing = (["python", "java", "go", "rust"] as const).filter((l) => template?.[l] && !settings.data?.versions[l]);
   const serviceOffers = useQuery({ queryKey: ["template-service-offers", template?.id], queryFn: () => api.templateServiceOffers(template!.id, ""), enabled: open && !!template });
   const offers = (serviceOffers.data ?? []).filter((o) => !o.unavailable);
   const roles = [...new Set(offers.map((o) => o.role))];
@@ -225,14 +234,15 @@ export default function NewProject() {
   useEffect(() => {
     if (!open) return;
     setName("");
-    setTemplateId("blank");
+    setTemplateId(localStorage.getItem(LAST_TEMPLATE) ?? "blank");
+    setTemplateSearch("");
+    setMoreOpen(false);
     setPhp(null);
     setServer(null);
     setSsl(settings.data?.httpsByDefault ?? true);
     setDb("");
     setDbEdited(false);
     setPhase({ kind: "form" });
-    setStepAt(0);
     setSteps([]);
     setOutput([]);
   }, [open, settings.data?.httpsByDefault]);
@@ -274,56 +284,17 @@ export default function NewProject() {
       !taken &&
       !dbMissing &&
       !missingRequired &&
-      (!usesDb || /^[A-Za-z0-9_]{1,64}$/.test(db)) &&
+      (!usesDb || chosenEngine === "sqlite" || /^[A-Za-z0-9_]{1,64}$/.test(db)) &&
       (risks.length === 0 || approved),
-    [template, name, taken, dbMissing, missingRequired, usesDb, db, risks.length, approved],
+    [template, name, taken, dbMissing, missingRequired, usesDb, chosenEngine, db, risks.length, approved],
   );
-
-  // Streamlined 3-step wizard: 1. Template, 2. Configuration, 3. Review
-  const wizardSteps = [
-    { id: "template", label: "1. Template" },
-    { id: "configure", label: "2. Configuration" },
-    { id: "review", label: "3. Review" },
-  ] as const;
-  const stepIndex = Math.min(stepAt, wizardSteps.length - 1);
-  const stepId = wizardSteps[stepIndex].id;
-  // What each step needs before Next.
-  const stepReady: Record<(typeof wizardSteps)[number]["id"], boolean> = {
-    template: !!template,
-    configure:
-      validName(name) &&
-      !taken &&
-      !missingRequired &&
-      !dbMissing &&
-      (!usesDb || chosenEngine === "sqlite" || /^[A-Za-z0-9_]{1,64}$/.test(db)),
-    review: canCreate,
-  };
-  const review: [string, string][] = template
-    ? [
-        ["Template", template.name],
-        ["Folder", `www/${name}`],
-        ["Address", `${ssl ? "https" : "http"}://${domain}`],
-        ...(template.usesPhp ? [["PHP", php ?? `Default (${settings.data?.versions.php ?? "none"})`] as [string, string]] : []),
-        ...(template.usesNode ? [["Node.js", `${nodeVersion ?? "NVM's default"} · ${packageManager}`] as [string, string]] : []),
-        ...(!template.usesNode && template.nodeSteps ? [["Package manager", packageManager] as [string, string]] : []),
-        ...(template.python ? [["Python", `${settings.data?.versions.python ?? "not installed"} · ${pythonManager}`] as [string, string]] : []),
-        ...(template.java ? [["Java", settings.data?.versions.java ?? "not installed"] as [string, string]] : []),
-        ...(template.go ? [["Go", settings.data?.versions.go ?? "not installed"] as [string, string]] : []),
-        ...(template.rust ? [["Rust", settings.data?.versions.rust ?? "not installed"] as [string, string]] : []),
-        ...(settings.data && settings.data.webServers.length > 1 ? [["Web server", runtimeLabels[server ?? settings.data.webServers[0]]] as [string, string]] : []),
-        ...(dbUse !== "none" ? [["Database", usesDb && (chosenEngine ?? installEngine) ? (chosenEngine === "sqlite" ? "SQLite file" : `${db} on ${runtimeLabels[(chosenEngine ?? installEngine)!]}`) : "None"] as [string, string]] : []),
-        ...(chosen.length > 0 ? [["Services", chosen.map((o) => o.name).join(", ")] as [string, string]] : []),
-        ...(installNames.length > 0 ? [["Installs first", installNames.join(", ")] as [string, string]] : []),
-        ...shownVariables.map((v) => [v.label, v.type === "bool" ? (variables[v.id] === "true" ? "Yes" : "No") : (variables[v.id] || "—")] as [string, string]),
-        ...shownOptional.filter((o) => optional[o.id] ?? o.default).map((o) => ["Also", o.label] as [string, string]),
-      ]
-    : [];
 
   if (!open) return null;
   const running = phase.kind === "running";
 
   const create = async () => {
-    if (!template) return;
+    if (!template || !canCreate) return;
+    localStorage.setItem(LAST_TEMPLATE, template.id);
     setPhase({ kind: "running" });
     setSteps([]);
     setOutput([]);
@@ -358,6 +329,8 @@ export default function NewProject() {
           await meet([r]);
         }
         for (const key of ["installed", "settings", "services", "node"]) await queryClient.invalidateQueries({ queryKey: [key] });
+        // Its own line, so an error from here on isn't marked against the last install.
+        setSteps((s) => [...s, `Creating ${name}`]);
       }
       const created = await api.createProject({
         name,
@@ -393,464 +366,412 @@ export default function NewProject() {
     for (const key of ["sites", "settings", "services", "php-status"]) queryClient.invalidateQueries({ queryKey: [key] });
   };
 
+  // Arrow keys in the search move through the list; Enter goes on to the name.
+  const onSearchKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+    e.preventDefault();
+    if (e.key === "Enter") return nameInput.current?.focus();
+    const at = listed.findIndex((t) => t.id === template?.id);
+    const next = listed[Math.max(0, Math.min(listed.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (next) {
+      setTemplateId(next.id);
+      document.getElementById(`template-${next.id}`)?.scrollIntoView({ block: "nearest" });
+    }
+  };
+
+  const Icon = icons[template?.icon ?? ""] ?? Box;
+  const showRuntime = !!(template?.usesPhp || template?.usesNode || template?.python || template?.nodeSteps);
+  const multiServer = !!settings.data && settings.data.webServers.length > 1;
+
   return (
-    <div className="motion-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-6" onMouseDown={() => !running && setOpen(false)}>
+    <div className="motion-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 sm:p-6" onMouseDown={() => !running && setOpen(false)}>
       <div
         role="dialog"
         aria-label="New project"
-        className="motion-dialog flex max-h-full w-full max-w-3xl flex-col rounded-2xl border border-line bg-surface shadow-float"
+        className="motion-dialog flex h-[min(640px,100%)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-float"
         onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === "Escape" && !running && setOpen(false)}
       >
-        <div className="flex items-center gap-3 border-b border-line px-6 py-4">
-          <FolderPlus size={20} className="text-accent-text" />
-          <div className="flex-1">
-            <h2 className="text-lg font-medium tracking-tight">New project</h2>
-            <p className="text-sm text-muted">Creates a folder in www with everything set up.</p>
-          </div>
+        <div className="flex items-center gap-1 border-b border-line py-2.5 pr-3 pl-5">
+          <h2 className="flex-1 text-base font-medium tracking-tight">New project</h2>
+          {phase.kind === "form" && (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setOpen(false);
+                  useAppStore.getState().openTemplateEditor({ fromWizard: true });
+                }}
+                title="Make a template with a guided form"
+              >
+                <Plus size={14} /> New template
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => api.openTemplatesFolder().catch(notifyError)}
+                title={catalog.data ? `Add your own templates (.yaml) in ${catalog.data.folder}` : undefined}
+              >
+                <FolderCog size={14} /> Your templates
+              </Button>
+            </>
+          )}
           {!running && (
-            <button aria-label="Close" onClick={() => setOpen(false)} className="rounded-lg p-1.5 text-muted hover:bg-surface-2">
-              <X size={18} />
+            <button aria-label="Close" onClick={() => setOpen(false)} className="ml-1 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg">
+              <X size={17} />
             </button>
           )}
         </div>
-        {phase.kind === "form" && (
-          <ol className="flex flex-wrap items-center gap-1 border-b border-line px-6 py-3" aria-label="Steps">
-            {wizardSteps.map((st, i) => {
-              const done = i < stepIndex;
-              const current = i === stepIndex;
-              // Earlier steps can be revisited; later ones open once the steps before are ready.
-              const reachable = i <= stepIndex || wizardSteps.slice(0, i).every((p) => stepReady[p.id]);
-              return (
-                <li key={st.id} className="flex items-center gap-1">
-                  {i > 0 && <span className="mx-1 h-px w-5 bg-line" aria-hidden />}
-                  <button
-                    type="button"
-                    disabled={!reachable}
-                    onClick={() => setStepAt(i)}
-                    aria-current={current ? "step" : undefined}
-                    className={clsx(
-                      "flex items-center gap-2 rounded-full px-2.5 py-1 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-                      current ? "bg-accent-soft font-medium text-accent-text" : "text-muted hover:text-fg",
-                    )}
-                  >
-                    <span
-                      className={clsx(
-                        "flex size-5 items-center justify-center rounded-full text-[11px] font-medium",
-                        current ? "bg-accent text-accent-fg" : done ? "bg-accent-soft text-accent-text" : "bg-surface-2 text-muted",
-                      )}
-                    >
-                      {done ? <Check size={11} /> : i + 1}
-                    </span>
-                    {st.label}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        )}
 
         {phase.kind === "form" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            {stepId === "template" && (
-              <div className="space-y-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="max-w-full overflow-x-auto pb-1 sm:pb-0">
-                    <Segmented
-                      value={templateFilter}
-                      onChange={(v: "all" | "php" | "node" | "python" | "go" | "java" | "other") => setTemplateFilter(v)}
-                      className="p-0.5 text-xs shrink-0"
-                      options={[
-                        { value: "all", label: "All" },
-                        { value: "php", label: "PHP" },
-                        { value: "node", label: "Node.js" },
-                        { value: "python", label: "Python" },
-                        { value: "go", label: "Go" },
-                        { value: "java", label: "Java" },
-                        { value: "other", label: "Other" },
-                      ]}
-                    />
-                  </div>
-                  <div className="relative w-full sm:w-64">
-                    <Search size={14} className="pointer-events-none absolute top-2.5 left-3 text-muted" />
-                    <input
-                      type="text"
-                      placeholder="Search templates…"
-                      value={templateSearch}
-                      onChange={(e) => setTemplateSearch(e.target.value)}
-                      className={clsx(inputClass, "h-8 pl-8 text-xs")}
-                    />
-                  </div>
+          <div className="flex min-h-0 flex-1">
+            {/* Templates, grouped by language */}
+            <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-surface-2/40 sm:w-60" aria-label="Templates">
+              <div className="p-2.5 pb-1">
+                <div className="relative">
+                  <Search size={14} className="pointer-events-none absolute top-2.5 left-2.5 text-muted" />
+                  <input
+                    type="search"
+                    placeholder="Find a framework…"
+                    aria-label="Find a template"
+                    value={templateSearch}
+                    onChange={(e) => setTemplateSearch(e.target.value)}
+                    onKeyDown={onSearchKey}
+                    className={clsx(inputClass, "h-8 pl-8 text-sm")}
+                  />
                 </div>
-
-                <div>
-                  {catalog.isLoading && <p className="text-sm text-muted">Loading templates…</p>}
-                  {catalog.error && <p className="text-sm text-danger-text">{String(catalog.error)}</p>}
-                  {filteredTemplates.length === 0 && !catalog.isLoading && (
-                    <p className="py-8 text-center text-sm text-muted">No templates match your search.</p>
-                  )}
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {filteredTemplates.map((t) => {
-                      const Icon = icons[t.icon ?? ""] ?? Box;
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+                {catalog.isLoading && <p className="px-2 py-3 text-sm text-muted">Loading templates…</p>}
+                {catalog.error && <p className="px-2 py-3 text-sm text-danger-text">{String(catalog.error)}</p>}
+                {!catalog.isLoading && listed.length === 0 && <p className="px-2 py-3 text-sm text-muted">Nothing matches “{templateSearch}”.</p>}
+                {groups.map(([lang, list]) => (
+                  <div key={lang} role="group" aria-label={LANGUAGES[lang]}>
+                    <div className="px-2 pt-3 pb-1 text-xs text-muted">{LANGUAGES[lang]}</div>
+                    {list.map((t) => {
+                      const TIcon = icons[t.icon ?? ""] ?? Box;
                       const selected = template?.id === t.id;
                       return (
                         <button
                           key={t.id}
+                          id={`template-${t.id}`}
                           onClick={() => setTemplateId(t.id)}
-                          onDoubleClick={() => setStepAt(1)}
+                          onDoubleClick={() => nameInput.current?.focus()}
                           aria-pressed={selected}
+                          title={t.description}
                           className={clsx(
-                            "flex items-start gap-3 rounded-xl border p-3 text-left transition-colors",
-                            selected ? "border-accent bg-accent-soft shadow-card ring-1 ring-accent" : "border-line bg-surface hover:border-accent/40",
+                            "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors",
+                            selected ? "bg-accent-soft font-medium text-accent-text" : "text-fg hover:bg-surface-2",
                           )}
                         >
-                          <div className={clsx("flex size-9 shrink-0 items-center justify-center rounded-lg", tiles[t.color ?? ""] ?? "bg-surface-2 text-fg")}>
-                            <Icon size={18} />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-1 font-medium">
-                              <span className="truncate">{t.name}</span>
-                              {t.source === "user" && <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-muted">Yours</span>}
-                            </div>
-                            <div className="mt-0.5 line-clamp-2 text-xs text-muted">{t.description}</div>
-                            <div className="mt-2 flex flex-wrap items-center gap-1">
-                              {t.usesPhp && <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">PHP</span>}
-                              {t.usesNode && <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">Node</span>}
-                              {t.database && t.database !== "none" && <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">DB</span>}
-                              {t.duration && <span className="ml-auto text-[11px] text-muted/70">{t.duration}</span>}
-                            </div>
-                          </div>
+                          <span className={clsx("flex size-6 shrink-0 items-center justify-center rounded-md", tiles[t.color ?? ""] ?? "bg-surface-2 text-fg")}>
+                            <TIcon size={13} />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                          {t.source === "user" && <span className="shrink-0 text-[11px] text-muted">yours</span>}
                         </button>
                       );
                     })}
                   </div>
-                  {(catalog.data?.broken.length ?? 0) > 0 && (
-                    <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-xs">
-                      <p className="font-medium text-fg">Some of your templates couldn't be read</p>
-                      <ul className="mt-1 space-y-0.5 text-muted">
-                        {catalog.data!.broken.map((b) => (
-                          <li key={b.file}>
-                            <span className="font-mono">{b.file.split(/[\\/]/).pop()}</span>: {b.error}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
+                ))}
+                {(catalog.data?.broken.length ?? 0) > 0 && (
+                  <div className="mx-1 mt-3 rounded-lg border border-warn/40 bg-warn/10 p-2.5 text-xs">
+                    <p className="font-medium text-fg">Some of your templates couldn't be read</p>
+                    <ul className="mt-1 space-y-0.5 text-muted">
+                      {catalog.data!.broken.map((b) => (
+                        <li key={b.file}>
+                          <span className="font-mono">{b.file.split(/[\\/]/).pop()}</span>: {b.error}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
-            )}
+            </aside>
 
-            {stepId === "configure" && (
-              <div className="space-y-6">
-                {/* 1. Project & Domain */}
-                <div className="space-y-3">
-                  <h3 className="text-xs font-medium text-muted">1. Project and domain</h3>
-                  <div className="space-y-4 rounded-2xl border border-line bg-surface p-4 shadow-card">
+            {/* The picked template's settings */}
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+              {template && (
+                <div className="flex items-start gap-3">
+                  <span className={clsx("flex size-10 shrink-0 items-center justify-center rounded-xl", tiles[template.color ?? ""] ?? "bg-surface-2 text-fg")}>
+                    <Icon size={19} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-medium">{template.name}</div>
+                    <p className="text-sm text-muted">{template.description}</p>
+                    {template.duration && <p className="mt-0.5 text-xs text-muted">{template.duration}</p>}
+                  </div>
+                </div>
+              )}
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium">Project name</span>
+                <input
+                  ref={nameInput}
+                  autoFocus
+                  className={inputClass}
+                  placeholder="my-project"
+                  value={name}
+                  onChange={(e) => setName(e.target.value.trim())}
+                  onKeyDown={(e) => e.key === "Enter" && canCreate && create()}
+                />
+                {nameError ? (
+                  <span className="mt-1.5 block text-xs text-danger-text">{nameError}</span>
+                ) : (
+                  <span className="mt-1.5 block truncate font-mono text-xs text-muted">
+                    www/{name || "my-project"} → {ssl ? "https" : "http"}://{domain}
+                  </span>
+                )}
+              </label>
+
+              {showRuntime && (
+                <section className="grid gap-x-4 gap-y-3 sm:grid-cols-2" aria-label="Runtime">
+                  {template?.usesPhp && (
                     <label className="block">
-                      <span className="mb-1.5 block text-sm font-medium">Project name</span>
-                      <input autoFocus className={inputClass} placeholder="my-project" value={name} onChange={(e) => setName(e.target.value.trim())} />
-                      {nameError ? (
-                        <span className="mt-1.5 block text-xs text-danger-text">{nameError}</span>
+                      <span className="mb-1.5 block text-sm font-medium">PHP</span>
+                      <select className={inputClass} value={php ?? ""} onChange={(e) => setPhp(e.target.value || null)}>
+                        <option value="">Default ({settings.data?.versions.php ?? "not installed"})</option>
+                        {phpVersions.map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                      {needsPhp ? (
+                        <span className="mt-1.5 block text-xs text-muted">Not installed yet: Create installs the newest{template.minPhp ? ` (${template.minPhp}+)` : ""} first.</span>
+                      ) : phpTooOld ? (
+                        <span className="mt-1.5 block text-xs text-muted">Needs {template.minPhp}+: this project gets one that fits, your default stays.</span>
                       ) : (
-                        <span className="mt-1.5 block font-mono text-xs text-muted">
-                          www/{name || "my-project"} → {ssl ? "https" : "http"}://{domain}
-                        </span>
+                        template.minPhp && <span className="mt-1.5 block text-xs text-muted">{template.minPhp} or newer.</span>
                       )}
                     </label>
-                    <div className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
+                  )}
+                  {template?.python && (
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium">Python environment</span>
+                      <select className={inputClass} value={pythonManager} onChange={(e) => setPythonManager(e.target.value as PythonManager)}>
+                        <option value="pip">venv and pip (requirements.txt)</option>
+                        <option value="uv">uv (pyproject.toml and uv.lock){settings.data?.versions.uv ? "" : ", not installed"}</option>
+                        <option value="conda">Conda environment{settings.data?.versions.conda ? "" : ", not installed"}</option>
+                      </select>
+                    </label>
+                  )}
+                  {template?.usesNode && (
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium">Node.js</span>
+                      <select className={inputClass} value={nodeVersion ?? ""} onChange={(e) => setNodeVersion(e.target.value || null)}>
+                        <option value="">NVM's default ({nodeStatus.data?.current ?? "none"})</option>
+                        {nodeVersions.map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {(template?.usesNode || template?.nodeSteps) && (
+                    <div>
+                      <span className="mb-1.5 block text-sm font-medium">Package manager</span>
+                      <Segmented
+                        value={packageManager}
+                        onChange={(v: PackageManager) => setPackageManager(v)}
+                        options={[
+                          { value: "npm", label: "npm" },
+                          { value: "pnpm", label: "pnpm" },
+                          { value: "yarn", label: "Yarn" },
+                          { value: "bun", label: "Bun" },
+                        ]}
+                      />
+                      {!template?.usesNode && <span className="mt-1.5 block text-xs text-muted">For the frontend build, when it's ticked below.</span>}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {dbUse !== "none" && (
+                <section className="space-y-2.5" aria-label="Database">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium">{dbUse === "required" ? "Database" : "Create a database"}</div>
+                      <div className={clsx("text-xs", dbMissing ? "text-danger-text" : "text-muted")}>
+                        {hasDatabase
+                          ? `${dbLabel}, user root without a password`
+                          : installEngine
+                            ? `${runtimeLabels[installEngine]} is installed first (user root without a password)`
+                            : dbUse === "required"
+                              ? `${template?.name} needs ${engineNames}.`
+                              : `Switch it on to install ${engineNames} with the project.`}
+                      </div>
+                    </div>
+                    {dbUse === "optional" && <Switch checked={withDb} onChange={setWithDb} label="Create a database" />}
+                  </div>
+                  {usesDb && hasDatabase && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {engines.length > 1 && (
+                        <Segmented value={chosenEngine ?? engines[0]} onChange={(e: DbEngine) => setEngine(e)} options={engines.map((e) => ({ value: e, label: runtimeLabels[e] }))} />
+                      )}
+                      {chosenEngine === "sqlite" ? (
+                        <span className="text-xs text-muted">A file at database/database.sqlite; nothing to install or start.</span>
+                      ) : (
+                        <input
+                          className={clsx(inputClass, "h-8 w-auto min-w-0 flex-1 font-mono text-sm")}
+                          value={db}
+                          onChange={(e) => {
+                            setDb(e.target.value);
+                            setDbEdited(true);
+                          }}
+                          aria-label="Database name"
+                          title="Database name"
+                          placeholder="database_name"
+                        />
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {roles.length > 0 && (
+                <section className="space-y-3" aria-label="Services">
+                  {roles.map((role) => {
+                    const choices = offers.filter((o) => o.role === role);
+                    const current = picked[role] ?? "";
+                    const o = choices.find((c) => c.service === current);
+                    return (
+                      <div key={role} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium">{choices[0].roleLabel}</div>
+                          <div className="text-xs text-muted">
+                            {o
+                              ? `${o.installed ? "Started" : "Installed, started"} and written into ${o.file}${o.packages.length ? `, with ${o.packages.map((p) => p.split(": ")[1]).join(", ")}` : ""}${o.phpExtensions.length ? `; PHP's ${o.phpExtensions.join(", ")} turned on` : ""}`
+                              : "Not used"}
+                          </div>
+                        </div>
+                        <Segmented
+                          value={current}
+                          onChange={(v: string) => setPicked((p) => ({ ...p, [role]: v }))}
+                          options={[{ value: "", label: "None" }, ...choices.map((c) => ({ value: c.service as string, label: c.name }))]}
+                        />
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
+
+              {(shownVariables.length > 0 || shownOptional.length > 0) && (
+                <section className="space-y-3" aria-label="Options">
+                  {shownVariables.length > 0 && (
+                    <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+                      {shownVariables.map((v) => {
+                        const Field = v.type === "multi" ? "div" : "label";
+                        return (
+                          <Field key={v.id} className={clsx("block", (v.type === "bool" || v.type === "multi") && "sm:col-span-2")}>
+                            {v.type === "bool" ? (
+                              <span className="flex items-center justify-between gap-4">
+                                <span>
+                                  <span className="block text-sm font-medium">{v.label}</span>
+                                  {v.help && <span className="block text-xs text-muted">{v.help}</span>}
+                                </span>
+                                <Switch checked={variables[v.id] === "true"} onChange={(on) => setVariables((cur) => ({ ...cur, [v.id]: String(on) }))} label={v.label} />
+                              </span>
+                            ) : (
+                              <>
+                                <span className="mb-1.5 block text-sm font-medium">
+                                  {v.label}
+                                  {v.required && <span className="text-danger-text"> *</span>}
+                                </span>
+                                {v.type === "choice" ? (
+                                  <select className={inputClass} value={variables[v.id] ?? ""} onChange={(e) => setVariables((cur) => ({ ...cur, [v.id]: e.target.value }))}>
+                                    {shownOptions(v).map((o) => (
+                                      <option key={o.value} value={o.value}>
+                                        {o.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : v.type === "multi" ? (
+                                  <span className="flex flex-wrap gap-1.5" role="group" aria-label={v.label}>
+                                    {shownOptions(v).map((o) => {
+                                      const picks = (variables[v.id] ?? "").split(",").filter(Boolean);
+                                      const on = picks.includes(o.value);
+                                      return (
+                                        <button
+                                          key={o.value}
+                                          type="button"
+                                          aria-pressed={on}
+                                          onClick={() => setVariables((cur) => ({ ...cur, [v.id]: (on ? picks.filter((x) => x !== o.value) : [...picks, o.value]).join(",") }))}
+                                          className={clsx(
+                                            "flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                                            on ? "border-accent bg-accent-soft text-accent-text" : "border-line text-muted hover:border-accent/40 hover:text-fg",
+                                          )}
+                                        >
+                                          {on && <Check size={12} />}
+                                          {o.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </span>
+                                ) : (
+                                  <input className={inputClass} value={variables[v.id] ?? ""} onChange={(e) => setVariables((cur) => ({ ...cur, [v.id]: e.target.value }))} />
+                                )}
+                                {v.help && <span className="mt-1.5 block text-xs text-muted">{v.help}</span>}
+                              </>
+                            )}
+                          </Field>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {shownOptional.length > 0 && (
+                    <div className="space-y-1.5">
+                      {shownOptional.map((o) => (
+                        <label key={o.id} className="flex cursor-pointer items-center gap-2.5 text-sm">
+                          <input type="checkbox" className="size-4 accent-(--accent)" checked={optional[o.id] ?? o.default} onChange={(e) => setOptional((cur) => ({ ...cur, [o.id]: e.target.checked }))} />
+                          {o.label}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Set once in Settings; here for the odd project that differs. */}
+              <section>
+                <button type="button" onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen} className="flex items-center gap-1 text-sm text-muted hover:text-fg">
+                  <ChevronRight size={15} className={clsx("transition-transform", moreOpen && "rotate-90")} />
+                  More options
+                  {!moreOpen && (
+                    <span className="ml-1 text-xs">
+                      ({ssl ? "HTTPS" : "HTTP"}
+                      {multiServer ? `, ${runtimeLabels[server ?? settings.data!.webServers[0]]}` : ""})
+                    </span>
+                  )}
+                </button>
+                {moreOpen && (
+                  <div className="mt-3 space-y-3 pl-5">
+                    <div className="flex items-center justify-between gap-4">
                       <div>
                         <div className="text-sm font-medium">HTTPS</div>
                         <div className="text-xs text-muted">A trusted local certificate for {domain}</div>
                       </div>
                       <Switch checked={ssl} onChange={setSsl} label="HTTPS" />
                     </div>
-                  </div>
-                </div>
-
-                {/* 2. Stack & Runtime */}
-                {(template?.usesPhp || template?.usesNode || template?.python || template?.nodeSteps || languageMissing || (settings.data && settings.data.webServers.length > 1)) && (
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-medium text-muted">2. Stack and runtime</h3>
-                    <div className="space-y-4 rounded-2xl border border-line bg-surface p-4 shadow-card">
-                      {template && languageMissing && (
-                        <p className="flex items-start gap-2 rounded-lg bg-surface-2 px-3 py-2 text-sm text-fg">
-                          <Download size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
-                          {template.name} runs on {languagesMissing.map((l) => `${runtimeLabels[l]} ${template[l]} or newer`).join(" and ")}: Create installs {languagesMissing.length === 1 ? "it" : "them"} first.
-                        </p>
-                      )}
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        {template?.usesPhp && (
-                          <label className="block">
-                            <span className="mb-1.5 block text-sm font-medium">PHP version</span>
-                            <select className={inputClass} value={php ?? ""} onChange={(e) => setPhp(e.target.value || null)}>
-                              <option value="">Default ({settings.data?.versions.php ?? "not installed"})</option>
-                              {phpVersions.map((v) => (
-                                <option key={v} value={v}>
-                                  {v}
-                                </option>
-                              ))}
-                            </select>
-                            {needsPhp ? (
-                              <span className="mt-1.5 block text-xs text-muted">PHP isn't installed yet: Create installs the newest{template.minPhp ? ` (${template.minPhp} or newer)` : ""} first.</span>
-                            ) : phpTooOld ? (
-                              <span className="mt-1.5 block text-xs text-muted">
-                                {template.name} needs PHP {template.minPhp} or newer: Create uses one that fits for this project, installing it if needed. Your default PHP stays.
-                              </span>
-                            ) : (
-                              template.minPhp && <span className="mt-1.5 block text-xs text-muted">Needs PHP {template.minPhp} or newer.</span>
-                            )}
-                          </label>
-                        )}
-                        {template?.python && (
-                          <label className="block">
-                            <span className="mb-1.5 block text-sm font-medium">Python environment</span>
-                            <select className={inputClass} value={pythonManager} onChange={(e) => setPythonManager(e.target.value as PythonManager)}>
-                              <option value="pip">venv and pip (requirements.txt)</option>
-                              <option value="uv">uv (pyproject.toml and uv.lock){settings.data?.versions.uv ? "" : ", not installed"}</option>
-                              <option value="conda">Conda environment{settings.data?.versions.conda ? "" : ", not installed"}</option>
-                            </select>
-                            {pythonManager !== "pip" && !settings.data?.versions[pythonManager] && (
-                              <span className="mt-1.5 block text-xs text-muted">Create installs {pythonManager === "uv" ? "uv" : "Conda"} first.</span>
-                            )}
-                          </label>
-                        )}
-                        {template && !template.usesNode && template.nodeSteps && (
-                          <label className="block">
-                            <span className="mb-1.5 block text-sm font-medium">Package manager</span>
-                            <select className={inputClass} value={packageManager} onChange={(e) => setPackageManager(e.target.value as PackageManager)}>
-                              <option value="npm">npm</option>
-                              <option value="pnpm">pnpm</option>
-                              <option value="yarn">Yarn</option>
-                              <option value="bun">Bun</option>
-                            </select>
-                            <span className="mt-1.5 block text-xs text-muted">For the frontend build, when you tick it below.</span>
-                          </label>
-                        )}
-                        {template?.usesNode && (
-                          <>
-                            <label className="block">
-                              <span className="mb-1.5 block text-sm font-medium">Node.js version</span>
-                              <select className={inputClass} value={nodeVersion ?? ""} onChange={(e) => setNodeVersion(e.target.value || null)}>
-                                <option value="">NVM's default ({nodeStatus.data?.current ?? "none"})</option>
-                                {nodeVersions.map((v) => (
-                                  <option key={v} value={v}>
-                                    {v}
-                                  </option>
-                                ))}
-                              </select>
-                              {needsNode && (
-                                <span className="mt-1.5 block text-xs text-muted">Create installs Node.js{nodeStatus.data?.manager ? "" : " (and NVM, which manages it)"} first.</span>
-                              )}
-                            </label>
-                            <label className="block">
-                              <span className="mb-1.5 block text-sm font-medium">Package manager</span>
-                              <select className={inputClass} value={packageManager} onChange={(e) => setPackageManager(e.target.value as PackageManager)}>
-                                <option value="npm">npm</option>
-                                <option value="pnpm">pnpm</option>
-                                <option value="yarn">Yarn</option>
-                                <option value="bun">Bun</option>
-                              </select>
-                            </label>
-                          </>
-                        )}
-                        {settings.data && settings.data.webServers.length > 1 && (
-                          <label className="block sm:col-span-2">
-                            <span className="mb-1.5 block text-sm font-medium">Web server</span>
-                            <select className={inputClass} value={server ?? ""} onChange={(e) => setServer((e.target.value || null) as Server | null)}>
-                              <option value="">Default ({runtimeLabels[settings.data.webServers[0]]})</option>
-                              {settings.data.webServers.map((s) => (
-                                <option key={s} value={s}>
-                                  {runtimeLabels[s]}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 3. Database */}
-                {dbUse !== "none" && (
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-medium text-muted">3. Database</h3>
-                    <div className="space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-card">
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <div className="text-sm font-medium">{dbUse === "required" ? "Database required" : "Create a database"}</div>
-                          <div className={clsx("text-xs", dbMissing ? "text-danger-text" : "text-muted")}>
-                            {hasDatabase
-                              ? `${dbLabel}, user root without password`
-                              : installEngine
-                                ? `Create installs ${runtimeLabels[installEngine]} first (user root without password).`
-                                : dbUse === "required"
-                                  ? `${template?.name} needs ${engineNames}.`
-                                  : `Switch it on to install ${engineNames} with the project.`}
-                          </div>
-                        </div>
-                        {dbUse === "optional" && <Switch checked={withDb} onChange={setWithDb} label="Create a database" />}
-                      </div>
-                      {usesDb && engines.length > 1 && (
-                        <Segmented
-                          className="mt-2"
-                          value={chosenEngine ?? engines[0]}
-                          onChange={(e: DbEngine) => setEngine(e)}
-                          options={engines.map((e) => ({ value: e, label: runtimeLabels[e] }))}
-                        />
-                      )}
-                      {usesDb && hasDatabase && chosenEngine === "sqlite" && (
-                        <p className="text-xs text-muted">A file at database/database.sqlite in the project; nothing to install or start.</p>
-                      )}
-                      {usesDb && hasDatabase && chosenEngine !== "sqlite" && (
-                        <label className="block mt-2">
-                          <span className="mb-1.5 block text-xs font-medium text-muted">Database name</span>
-                          <input
-                            className={clsx(inputClass, "font-mono")}
-                            value={db}
-                            onChange={(e) => {
-                              setDb(e.target.value);
-                              setDbEdited(true);
-                            }}
-                            aria-label="Database name"
-                          />
-                        </label>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Services: cache, mail, storage, search… one per role */}
-                {roles.length > 0 && (
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-medium text-muted">Services</h3>
-                    <div className="space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-card">
-                      {roles.map((role) => {
-                        const choices = offers.filter((o) => o.role === role);
-                        const current = picked[role] ?? "";
-                        return (
-                          <div key={role} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                            <div className="min-w-0">
-                              <div className="text-sm font-medium">{choices[0].roleLabel}</div>
-                              <div className="text-xs text-muted">
-                                {current
-                                  ? (() => {
-                                      const o = choices.find((c) => c.service === current)!;
-                                      return `${o.installed ? "" : "Installed first, then "}${o.installed ? "Started" : "started"}, written into ${o.file}${o.packages.length ? `, with ${o.packages.map((p) => p.split(": ")[1]).join(", ")}` : ""}${o.phpExtensions.length ? `; PHP's ${o.phpExtensions.join(", ")} turned on` : ""}.`;
-                                    })()
-                                  : "Not used"}
-                              </div>
-                            </div>
-                            <Segmented
-                              value={current}
-                              onChange={(v: string) => setPicked((p) => ({ ...p, [role]: v }))}
-                              options={[{ value: "", label: "None" }, ...choices.map((c) => ({ value: c.service as string, label: c.name }))]}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* 4. Template Options */}
-                {(shownVariables.length > 0 || shownOptional.length > 0) && (
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-medium text-muted">4. Template options</h3>
-                    <div className="space-y-4 rounded-2xl border border-line bg-surface p-4 shadow-card">
-                      {shownVariables.length > 0 && (
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          {shownVariables.map((v) => {
-                            const Field = v.type === "multi" ? "div" : "label";
-                            return (
-                              <Field key={v.id} className={clsx("block", (v.type === "bool" || v.type === "multi") && "sm:col-span-2")}>
-                                {v.type === "bool" ? (
-                                  <span className="flex items-center justify-between gap-4">
-                                    <span>
-                                      <span className="block text-sm font-medium">{v.label}</span>
-                                      {v.help && <span className="block text-xs text-muted">{v.help}</span>}
-                                    </span>
-                                    <Switch checked={variables[v.id] === "true"} onChange={(on) => setVariables((cur) => ({ ...cur, [v.id]: String(on) }))} label={v.label} />
-                                  </span>
-                                ) : (
-                                  <>
-                                    <span className="mb-1.5 block text-sm font-medium">
-                                      {v.label}
-                                      {v.required && <span className="text-danger-text"> *</span>}
-                                    </span>
-                                    {v.type === "choice" ? (
-                                      <select className={inputClass} value={variables[v.id] ?? ""} onChange={(e) => setVariables((cur) => ({ ...cur, [v.id]: e.target.value }))}>
-                                        {shownOptions(v).map((o) => (
-                                          <option key={o.value} value={o.value}>
-                                            {o.label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    ) : v.type === "multi" ? (
-                                      <span className="flex flex-wrap gap-1.5" role="group" aria-label={v.label}>
-                                        {shownOptions(v).map((o) => {
-                                          const picked = (variables[v.id] ?? "").split(",").filter(Boolean);
-                                          const on = picked.includes(o.value);
-                                          return (
-                                            <button
-                                              key={o.value}
-                                              type="button"
-                                              aria-pressed={on}
-                                              onClick={() =>
-                                                setVariables((cur) => ({ ...cur, [v.id]: (on ? picked.filter((x) => x !== o.value) : [...picked, o.value]).join(",") }))
-                                              }
-                                              className={clsx(
-                                                "flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
-                                                on ? "border-accent bg-accent-soft text-accent-text" : "border-line text-muted hover:border-accent/40 hover:text-fg",
-                                              )}
-                                            >
-                                              {on && <Check size={12} />}
-                                              {o.label}
-                                            </button>
-                                          );
-                                        })}
-                                      </span>
-                                    ) : (
-                                      <input className={inputClass} value={variables[v.id] ?? ""} onChange={(e) => setVariables((cur) => ({ ...cur, [v.id]: e.target.value }))} />
-                                    )}
-                                    {v.help && <span className="mt-1.5 block text-xs text-muted">{v.help}</span>}
-                                  </>
-                                )}
-                              </Field>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {shownOptional.length > 0 && (
-                        <div className="divide-y divide-line rounded-xl bg-surface-2">
-                          {shownOptional.map((o) => (
-                            <label key={o.id} className="flex cursor-pointer items-center gap-3 px-4 py-3">
-                              <input
-                                type="checkbox"
-                                className="size-4 accent-(--accent)"
-                                checked={optional[o.id] ?? o.default}
-                                onChange={(e) => setOptional((cur) => ({ ...cur, [o.id]: e.target.checked }))}
-                              />
-                              <span className="text-sm">{o.label}</span>
-                            </label>
+                    {multiServer && (
+                      <label className="block">
+                        <span className="mb-1.5 block text-sm font-medium">Web server</span>
+                        <select className={inputClass} value={server ?? ""} onChange={(e) => setServer((e.target.value || null) as Server | null)}>
+                          <option value="">Default ({runtimeLabels[settings.data!.webServers[0]]})</option>
+                          {settings.data!.webServers.map((s) => (
+                            <option key={s} value={s}>
+                              {runtimeLabels[s]}
+                            </option>
                           ))}
-                        </div>
-                      )}
-                    </div>
+                        </select>
+                      </label>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
+              </section>
 
-            {stepId === "review" && (
-              <div className="space-y-4">
-                <dl className="divide-y divide-line rounded-xl bg-surface-2 text-sm">
-                  {review.map(([label, value]) => (
-                    <div key={label} className="flex gap-4 px-4 py-2.5">
-                      <dt className="w-32 shrink-0 text-muted">{label}</dt>
-                      <dd className="min-w-0 flex-1 font-medium wrap-break-word">{value}</dd>
-                    </div>
-                  ))}
-                </dl>
               {risks.length > 0 && (
                 <div className="rounded-xl border border-danger/30 bg-danger-soft p-4 text-sm">
                   <p className="flex items-center gap-2 font-medium text-danger-text">
@@ -872,11 +793,10 @@ export default function NewProject() {
                   </label>
                 </div>
               )}
-              </div>
-            )}
+            </div>
           </div>
         ) : (
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
             <ol className="space-y-2">
               {steps.map((step, i) => {
                 const current = running && i === steps.length - 1;
@@ -901,7 +821,7 @@ export default function NewProject() {
               )}
             </ol>
             {output.length > 0 && (
-              <pre className="selectable max-h-56 overflow-auto rounded-xl bg-terminal p-3 font-mono text-[11.5px] leading-relaxed text-slate-300">
+              <pre className="selectable max-h-72 overflow-auto rounded-xl bg-terminal p-3 font-mono text-[11.5px] leading-relaxed text-slate-300">
                 {output.join("\n")}
                 <div ref={outputEnd} />
               </pre>
@@ -918,48 +838,23 @@ export default function NewProject() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-4">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
           {phase.kind === "form" && (
             <>
-              <Button
-                variant="ghost"
-                className="mr-auto"
-                onClick={() => api.openTemplatesFolder().catch(notifyError)}
-                title={catalog.data ? `Add your own templates (.yaml) in ${catalog.data.folder}` : undefined}
-              >
-                <FolderCog size={15} /> Your templates
+              <p className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                {installNames.length > 0 ? (
+                  <>
+                    <Download size={13} className="shrink-0" aria-hidden />
+                    <span className="truncate">Installs first: {installNames.join(", ")}</span>
+                  </>
+                ) : (
+                  template && <span className="truncate">{[template.name, chosen.length ? chosen.map((c) => c.name).join(", ") : null, usesDb ? (chosenEngine === "sqlite" ? "SQLite" : dbLabel) : null].filter(Boolean).join(" · ")}</span>
+                )}
+              </p>
+              <Button onClick={() => setOpen(false)}>Cancel</Button>
+              <Button variant="primary" onClick={create} disabled={!canCreate} title={canCreate ? "Enter in the name field does the same" : name ? undefined : "Give the project a name"}>
+                <FolderPlus size={16} /> Create project
               </Button>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setOpen(false);
-                  useAppStore.getState().openTemplateEditor({ fromWizard: true });
-                }}
-                title="Make a template with a guided form"
-              >
-                <Plus size={15} /> New template
-              </Button>
-              {stepIndex === 0 ? (
-                <Button onClick={() => setOpen(false)}>Cancel</Button>
-              ) : (
-                <Button onClick={() => setStepAt(stepIndex - 1)}>
-                  <ArrowLeft size={16} /> Back
-                </Button>
-              )}
-              {stepId === "configure" && canCreate && (
-                <Button variant="secondary" onClick={create} title="Create directly without review">
-                  <FolderPlus size={16} /> Create now
-                </Button>
-              )}
-              {stepId === "review" ? (
-                <Button variant="primary" onClick={create} disabled={!canCreate}>
-                  <FolderPlus size={16} /> Create project
-                </Button>
-              ) : (
-                <Button variant="primary" onClick={() => setStepAt(stepIndex + 1)} disabled={!stepReady[stepId]}>
-                  Next <ArrowRight size={16} />
-                </Button>
-              )}
             </>
           )}
           {running && <span className="text-sm text-muted">Working… you can keep this open.</span>}

@@ -1,0 +1,63 @@
+schema: 1
+id: streamlit
+name: Streamlit
+description: A Python data app with Streamlit, rerun when you save; pandas and charts included.
+icon: layers
+color: rose
+duration: pip, uv or conda · about a minute
+requires:
+  python: "3.10"
+steps:
+  - name: Creating the environment (.venv) with {{py}}
+    run: "{{py.venv}}"
+  - name: Installing Streamlit
+    run: "{{py.add}} streamlit"
+  - name: Creating app.py
+    write:
+      path: app.py
+      content: |
+        import numpy as np
+        import pandas as pd
+        import streamlit as st
+
+        st.title("{{project}}")
+        st.write("Edit app.py and save: the page updates.")
+
+        rows = st.slider("Points", 10, 500, 100)
+        data = pd.DataFrame(np.random.randn(rows, 3), columns=["a", "b", "c"])
+        st.line_chart(data)
+        st.dataframe(data.describe())
+  # LampRabit's proxy serves it on {{domain}}: no browser of its own, and no origin checks
+  # that would refuse the proxied address.
+  - name: Writing .streamlit/config.toml
+    write:
+      path: .streamlit/config.toml
+      content: |
+        [server]
+        headless = true
+        runOnSave = true
+        enableCORS = false
+        enableXsrfProtection = false
+
+        [browser]
+        gatherUsageStats = false
+  - name: Writing requirements.txt
+    if: py != uv
+    run: "{{venv.python}} -m pip freeze --disable-pip-version-check > requirements.txt"
+  - name: Ignoring the virtual environment in Git
+    write:
+      path: .gitignore
+      content: |
+        .venv/
+        __pycache__/
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Streamlit project
+serve:
+  mode: dynamic
+  command: "{{venv.python}} -m streamlit run app.py --server.address 127.0.0.1 --server.port {port}"
+done: Start it from the Sites page; it's served at {{url}}.

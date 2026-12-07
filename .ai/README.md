@@ -46,6 +46,7 @@ Read the one for the code you're changing. Don't reverse a decision without aski
 |---|---|
 | Roadmap: every phase with its status and product-level decisions | [plans/roadmap.md](plans/roadmap.md) |
 | **Active:** phase 27, pluggable services (branch `dev-1.0`) | [plans/active/phase-27-pluggable-services.md](plans/active/phase-27-pluggable-services.md) |
+| **Active:** phase 30, more frameworks, Laravel for Go/Rust, New Project redesign (2026-12-03) | [plans/active/phase-30-frameworks-new-project.md](plans/active/phase-30-frameworks-new-project.md) |
 | Phase 28, command palette (complete, not released) | [plans/active/phase-28-command-palette.md](plans/active/phase-28-command-palette.md) |
 | Phase 29, services for projects at create and clone (complete 2026-11-29, not released) | [plans/completed/phase-29-service-binding.md](plans/completed/phase-29-service-binding.md) |
 | Completed phases (6, 7, 9–26), one file each | [plans/completed/](plans/completed/) |

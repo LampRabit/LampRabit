@@ -724,13 +724,17 @@ export interface ProjectTemplate {
   path: string | null;
   usesPhp: boolean;
   usesNode: boolean;
-  /** Some step runs Node (Laravel's frontend build), so the package manager is offered. */
+  /** Some step runs the package manager (Laravel's frontend build), so it's offered. */
   nodeSteps?: boolean;
+  /** A step that always runs needs Node.js (the Laravel CLI's npm install). */
+  needsNode?: boolean;
   /** Lowest Python / Java version, for templates that run on LampRabit's own. */
   python: string | null;
   java: string | null;
   go: string | null;
   rust: string | null;
+  /** Command-line tools (service ids, like "laravel-cli") installed before the project is made. */
+  tools?: string[];
   minPhp: string | null;
   extensions: string[];
   database: "none" | "optional" | "required";

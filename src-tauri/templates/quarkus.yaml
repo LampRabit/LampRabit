@@ -1,0 +1,56 @@
+schema: 1
+id: quarkus
+name: Quarkus
+description: A Quarkus app from code.quarkus.io (Maven), with live reload in dev mode and the Dev UI.
+icon: coffee
+color: blue
+duration: Maven · a few minutes the first time
+requires:
+  java: "17"
+variables:
+  - id: group
+    label: Group id
+    default: com.example
+    required: true
+  # code.quarkus.io's extensions; REST with Jackson is always in.
+  - id: extensions
+    label: Extensions
+    type: multi
+    separator: ""
+    flag: "&e={value}"
+    options:
+      - { value: hibernate-orm-panache, label: Hibernate ORM with Panache }
+      - { value: jdbc-postgresql, label: PostgreSQL driver }
+      - { value: jdbc-mysql, label: MySQL / MariaDB driver }
+      - { value: hibernate-validator, label: Validation }
+      - { value: smallrye-openapi, label: OpenAPI and Swagger UI }
+      - { value: smallrye-health, label: Health checks }
+      - { value: qute, label: Qute templates }
+steps:
+  # code.quarkus.io builds the project; the zip holds it in a folder named after it.
+  - name: Generating the project with code.quarkus.io
+    download:
+      url: "https://code.quarkus.io/d?g={{vars.group}}&a={{project}}&b=MAVEN&j={{java_major}}&e=rest-jackson{{vars.extensions}}"
+      extract: true
+      strip: "{{project}}"
+  - name: Downloading Maven and the dependencies (first build)
+    run: "{{mvnw}} -q -DskipTests package"
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Quarkus project
+# -Ddebug=false: dev mode otherwise opens port 5005 for a debugger, which a second Quarkus
+# project couldn't have.
+serve:
+  mode: dynamic
+  command: "{{mvnw}} quarkus:dev -Ddebug=false -Dquarkus.http.host=127.0.0.1 -Dquarkus.http.port={port}"
+commands:
+  list:
+    - name: Run the tests
+      run: "{{mvnw}} test"
+    - name: Build the app
+      run: "{{mvnw}} -DskipTests package"
+done: Start it from the Sites page (the first start compiles it); it's served at {{url}}, with the Dev UI at {{url}}/q/dev-ui.

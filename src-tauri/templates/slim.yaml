@@ -1,0 +1,27 @@
+schema: 1
+id: slim
+name: Slim
+description: Slim's skeleton app, a PHP micro-framework for APIs and small sites, served by PHP.
+icon: droplet
+color: teal
+duration: Composer · under a minute
+requires:
+  php: "8.1"
+  extensions: [json, mbstring]
+steps:
+  - name: Creating the project with Composer
+    cwd: www
+    composer: [create-project, slim/slim-skeleton, "{{project}}", --prefer-dist, --no-interaction, --no-progress]
+  - id: git
+    optional: true
+    default: false
+    label: Initialise a Git repository
+    needs: [git]
+    git_init:
+      commit: New Slim project
+commands:
+  discover: [composer.json]
+  list:
+    - name: Run the tests
+      run: composer test
+done: Ready at {{url}}.

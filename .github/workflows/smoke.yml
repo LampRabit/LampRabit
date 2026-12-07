@@ -31,7 +31,7 @@ env:
     apache nginx caddy frankenphp php composer mariadb mysql postgres mongodb mongosh
     redis memcached mailpit sqlite meilisearch typesense rustfs minio clickhouse
     java tomcat maven gradle adminer phpmyadmin phppgadmin phpredisadmin karotx
-    bun deno uv git mongotools compass cloudflared
+    bun deno uv git mongotools compass cloudflared laravel-cli
   # Large downloads and slow starts: weekly, or when asked for.
   HEAVY: elasticsearch opensearch neo4j erlang rabbitmq python pgadmin go rust n8n ollama conda
 
@@ -51,14 +51,19 @@ jobs:
         run: |
           sudo apt-get update
           # Tauri's, a display for WebKitGTK (no window opens), and MySQL's libaio.
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config xvfb libaio1t64 gnome-keyring
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config xvfb libaio1t64
       # RabbitMQ runs on the system's Erlang outside Windows, installed the way its message
       # tells users to (Ubuntu's own Erlang is too old for RabbitMQ 4), when it's tested.
       - name: Erlang for RabbitMQ (Linux)
         if: runner.os == 'Linux' && (inputs.full || github.event_name == 'schedule' || contains(inputs.runtimes, 'rabbitmq'))
         run: |
           sudo add-apt-repository -y ppa:rabbitmq/rabbitmq-erlang
-          sudo apt-get install -y erlang-nox
+          # Launchpad's PPA host answers 503 now and then (run 47147439651): retry before failing.
+          for i in 1 2 3 4 5; do
+            sudo apt-get install -y erlang-nox && break
+            [ "$i" = 5 ] && exit 1
+            sleep $((i * 30)); sudo apt-get update
+          done
           erl -noshell -eval 'io:format("Erlang/OTP ~s~n", [erlang:system_info(otp_release)]), halt().'
       - name: Erlang for RabbitMQ (macOS)
         if: runner.os == 'macOS' && (inputs.full || github.event_name == 'schedule' || contains(inputs.runtimes, 'rabbitmq'))
@@ -93,10 +98,8 @@ jobs:
           root="$RUNNER_TEMP/lamprabit-smoke"
           bin="src-tauri/target/debug/lamprabit"
           if [ "$RUNNER_OS" = "Linux" ]; then
-            # KarotX keeps its state key in the desktop keychain (Secret Service), which a
-            # runner doesn't have: start an unlocked GNOME Keyring on a session bus.
-            export bin root list
-            dbus-run-session -- bash -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && GDK_BACKEND=x11 xvfb-run -a "$bin" --smoke-test "$root" $list'
+            # No keychain on a runner: KarotX 0.2.1+ keeps its key in a file instead.
+            GDK_BACKEND=x11 xvfb-run -a "$bin" --smoke-test "$root" $list
           else
             "$bin" --smoke-test "$root" $list
           fi

@@ -118,7 +118,16 @@ const answers: Record<string, unknown> = {
   list_services: services,
   list_sites: { sites, tools: [], tld: "test", needsApply: false, hostsOk: true, manageHosts: true, caTrusted: true, caPath: "C:\\lampRabit\\ssl\\ca.pem", unserved: [], shadowedTools: [] },
   php_status: [{ version: "8.4.14", port: 9084, workers: 4, alive: 4 }],
-  list_templates: { templates: [], problems: [] },
+  list_templates: { templates: fixtures.templates, broken: [], folder: "C:\\lampRabit\\templates" },
+  // New Project's services for a Laravel project: one choice per role.
+  template_service_offers: (a: { template: string }) =>
+    a.template === "laravel"
+      ? [
+          { role: "cache", roleLabel: "Cache and queues", service: "redis", name: "Redis", installed: true, file: ".env", packages: [], phpExtensions: [], unavailable: null },
+          { role: "mail", roleLabel: "Mail", service: "mailpit", name: "Mailpit", installed: true, file: ".env", packages: [], phpExtensions: [], unavailable: null },
+          { role: "storage", roleLabel: "File storage", service: "rustfs", name: "RustFS", installed: false, file: ".env", packages: ["composer: league/flysystem-aws-s3-v3"], phpExtensions: [], unavailable: null },
+        ]
+      : [],
   app_statuses: [],
   project_commands: { commands: [], problems: [], sources: [] },
   project_dependencies: [
@@ -356,6 +365,11 @@ const guide = q.get("guide");
 if (guide === "guide" || guide === "import") useAppStore.setState({ setupGuideOpen: guide });
 if (q.get("templateEditor")) useAppStore.setState({ templateEditor: {} });
 if (q.get("palette")) useAppStore.setState({ paletteOpen: true });
+// New Project with a template picked (?newProject=laravel), as if it was the last one used.
+if (q.get("newProject")) {
+  localStorage.setItem("lamprabit.newProject.template", q.get("newProject")!);
+  useAppStore.setState({ newProjectOpen: true });
+}
 // A Settings section, scrolled to the way the command palette opens it: ?settings=assistants.
 if (q.get("settings")) useAppStore.setState({ page: "settings", settingsFocus: q.get("settings") });
 // One service on the Services page (its database client choice, what it needs running).
