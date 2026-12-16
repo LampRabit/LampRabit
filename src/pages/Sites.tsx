@@ -3,6 +3,7 @@ import { usePageActive } from "../lib/pageActive";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { openUrl } from "../lib/open";
+import { hasWebServer, NO_SERVER_HINT } from "../lib/webServer";
 import {
   AlertTriangle,
   Check,
@@ -571,6 +572,8 @@ function ProjectDetail({ site, info, status, tab, setTab, onSelect }: { site: Si
   const services = useQuery({ queryKey: ["services"], queryFn: api.listServices, refetchInterval: active ? 5000 : false });
   const web = services.data?.find((s) => s.kind === site.server);
   const serverUp = web?.state === "running";
+  // No web server installed at all: Open stays clickable and asks to install one.
+  const noServer = !!services.data && !hasWebServer(services.data);
   const serverName = serviceLabels[site.server];
   const offReason = !web
     ? "Checking the web server…"
@@ -642,16 +645,22 @@ function ProjectDetail({ site, info, status, tab, setTab, onSelect }: { site: Si
               </Button>
             )}
             {/* A disabled button gets no hover events; the wrapper carries the reason. */}
-            <span title={serverUp ? `Open ${site.url}` : offReason} tabIndex={serverUp ? -1 : 0} className="inline-flex rounded-lg">
-              <Button
-                variant={!serverUp ? "ghost" : dynamic && !isActive(status) && !external ? "secondary" : "primary"}
-                onClick={() => openUrl(site.url).catch(notifyError)}
-                disabled={!serverUp}
-                aria-label={serverUp ? "Open site" : `Open site (${offReason})`}
-              >
-                <ExternalLink size={14} /> Open site
+            {noServer ? (
+              <Button variant="secondary" onClick={() => openUrl(site.url).catch(notifyError)} title={NO_SERVER_HINT} aria-label={`Open site (${NO_SERVER_HINT})`} className="border-warn/50 text-warn">
+                <AlertTriangle size={14} /> Install a web server to open
               </Button>
-            </span>
+            ) : (
+              <span title={serverUp ? `Open ${site.url}` : offReason} tabIndex={serverUp ? -1 : 0} className="inline-flex rounded-lg">
+                <Button
+                  variant={!serverUp ? "ghost" : dynamic && !isActive(status) && !external ? "secondary" : "primary"}
+                  onClick={() => openUrl(site.url).catch(notifyError)}
+                  disabled={!serverUp}
+                  aria-label={serverUp ? "Open site" : `Open site (${offReason})`}
+                >
+                  <ExternalLink size={14} /> Open site
+                </Button>
+              </span>
+            )}
           </div>
         </div>
 

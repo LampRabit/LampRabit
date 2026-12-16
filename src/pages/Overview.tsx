@@ -48,6 +48,7 @@ import {
   Table2,
   TerminalSquare,
   Trash2,
+  TriangleAlert,
   Zap,
 } from "lucide-react";
 import clsx from "clsx";
@@ -66,6 +67,7 @@ import {
 } from "../lib/api";
 import { readPref, useAppStore, writePref, type Activity, notifyError } from "../lib/store";
 import { dbTools, preferredTool, toolUrl } from "../lib/tools";
+import { hasWebServer, needsWebServer, NO_SERVER_HINT, useNoWebServer } from "../lib/webServer";
 import { TILE, tileFor } from "../components/runtimes";
 import HomeProjects from "../components/HomeProjects";
 import { formatClock, formatUptime, useNow } from "../lib/time";
@@ -506,7 +508,7 @@ function openAction(
   settings: Settings | undefined,
   _navigate: (p: "services") => void,
   catalog?: { runtimes: RuntimeInfo[] },
-): { label: string; icon: typeof ExternalLink; run: () => void; always?: boolean } | null {
+): { label: string; icon: typeof ExternalLink; run: () => void; always?: boolean; url?: string } | null {
   if (isServer(service.kind)) {
     return { label: "Open in browser", icon: ExternalLink, run: () => openUrl(connection(service).url + "/").catch(notifyError) };
   }
@@ -514,11 +516,11 @@ function openAction(
     // The database's default app, chosen on the Services page (the ⋯ menu lists the others).
     const tool = preferredTool(service.kind, dbTools(service.kind, sites, settings), settings);
     if (!tool) return { label: `Install ${runtimeLabels.karotx ?? "KarotX"}`, icon: Table2, run: () => useAppStore.getState().openService("karotx"), always: true };
-    return { label: `Open ${runtimeLabels[tool.tool]}`, icon: Table2, run: () => openUrl(tool.url).catch(notifyError) };
+    return { label: `Open ${runtimeLabels[tool.tool]}`, icon: Table2, url: tool.url, run: () => openUrl(tool.url).catch(notifyError) };
   }
   const client = preferredTool(service.kind, dbTools(service.kind, sites, settings), settings);
   if ((service.kind === "mongodb" || service.kind === "redis") && client) {
-    return { label: `Open ${runtimeLabels[client.tool]}`, icon: Table2, run: () => openUrl(client.url).catch(notifyError) };
+    return { label: `Open ${runtimeLabels[client.tool]}`, icon: Table2, url: client.url, run: () => openUrl(client.url).catch(notifyError) };
   }
   if (service.kind === "mongodb") {
     return settings?.versions.compass
@@ -528,7 +530,7 @@ function openAction(
   // Its own page, from its manifest (a web interface, a console).
   const link = serviceLink(infoFor(catalog, service.kind), sites, settings);
   if (link) {
-    return { label: link.label, icon: ExternalLink, run: () => openUrl(link.url).catch(notifyError) };
+    return { label: link.label, icon: ExternalLink, url: link.url, run: () => openUrl(link.url).catch(notifyError) };
   }
   return null;
 }
@@ -596,6 +598,9 @@ function ServiceRow({
   const conflict = conflictFor(service, ports);
   const hasIssues = !!(conflict || degraded || (service.problem && !running));
   const action = openAction(service, sites, settings, navigate, catalog.data);
+  // Its page is at a .test address and no web server is installed: the button says so.
+  const noServer = useNoWebServer();
+  const noWeb = noServer && !!action?.url && needsWebServer(action.url, settings?.tld ?? "test");
   const conn = connection(service);
   const connValue = copyText(conn, connMode);
 
@@ -680,11 +685,18 @@ function ServiceRow({
       <Play size={12} /> Start
     </Button>
   );
-  const openButton = action && service.installed && (
-    <Button size="sm" variant="ghost" onClick={action.run} disabled={!running && !action.always} aria-label={action.label} title={`${action.label} (O)`}>
-      <action.icon size={14} />
-    </Button>
-  );
+  const openButton =
+    action &&
+    service.installed &&
+    (noWeb ? (
+      <Button size="sm" variant="ghost" onClick={action.run} aria-label={`${action.label}: ${NO_SERVER_HINT}`} title={NO_SERVER_HINT} className="text-warn">
+        <TriangleAlert size={14} />
+      </Button>
+    ) : (
+      <Button size="sm" variant="ghost" onClick={action.run} disabled={!running && !action.always} aria-label={action.label} title={`${action.label} (O)`}>
+        <action.icon size={14} />
+      </Button>
+    ));
   const copyButton = service.installed && (
     <Button
       size="sm"
@@ -1016,6 +1028,9 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
   const db = up("mariadb") || up("mysql");
 
   const installed = (kind: ServiceKind) => services.some((s) => s.kind === kind && s.installed);
+  // With no web server installed, a tool at a .test address can't open: say so on its row.
+  const noServer = services.length > 0 && !hasWebServer(services);
+  const blocked = (url: string | undefined) => noServer && !!url && needsWebServer(url, settings?.tld ?? "test");
   const webTool = (tool: "phpmyadmin" | "adminer" | "phpredisadmin") => () => {
     const url = toolUrl(tool, sites, mailUi);
     if (url) openUrl(url).catch(notifyError);
@@ -1029,15 +1044,16 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
       need: "Starts KarotX, then opens",
       readyText: "Every local database",
       installed: installed("karotx"),
+      url: toolUrl("karotx", sites, mailUi, settings?.ports.services["karotx.http"]),
       open: () => {
         const url = toolUrl("karotx", sites, mailUi, settings?.ports.services["karotx.http"]);
         if (url) openUrl(url).catch(notifyError);
       },
     },
-    { tool: "mailpit" as const, label: "Mailpit inbox", ready: up("mailpit"), need: "Starts Mailpit, then opens", readyText: "Open inbox", installed: installed("mailpit"), open: () => openUrl(toolUrl("mailpit", sites, mailUi) ?? "http://localhost:8025/").catch(notifyError) },
-    { tool: "phpmyadmin" as const, label: "phpMyAdmin", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Browse databases", installed: !!toolUrl("phpmyadmin", sites, mailUi), open: webTool("phpmyadmin") },
-    { tool: "adminer" as const, label: "Adminer", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Lightweight database admin", installed: !!toolUrl("adminer", sites, mailUi), open: webTool("adminer") },
-    { tool: "phpredisadmin" as const, label: "phpRedisAdmin", ready: up(web) && up("redis"), need: `Starts ${serviceLabels[web]} and Redis, then opens`, readyText: "Browse Redis keys", installed: !!toolUrl("phpredisadmin", sites, mailUi), open: webTool("phpredisadmin") },
+    { tool: "mailpit" as const, label: "Mailpit inbox", ready: up("mailpit"), need: "Starts Mailpit, then opens", readyText: "Open inbox", installed: installed("mailpit"), url: toolUrl("mailpit", sites, mailUi), open: () => openUrl(toolUrl("mailpit", sites, mailUi) ?? "http://localhost:8025/").catch(notifyError) },
+    { tool: "phpmyadmin" as const, label: "phpMyAdmin", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Browse databases", installed: !!toolUrl("phpmyadmin", sites, mailUi), url: toolUrl("phpmyadmin", sites, mailUi), open: webTool("phpmyadmin") },
+    { tool: "adminer" as const, label: "Adminer", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Lightweight database admin", installed: !!toolUrl("adminer", sites, mailUi), url: toolUrl("adminer", sites, mailUi), open: webTool("adminer") },
+    { tool: "phpredisadmin" as const, label: "phpRedisAdmin", ready: up(web) && up("redis"), need: `Starts ${serviceLabels[web]} and Redis, then opens`, readyText: "Browse Redis keys", installed: !!toolUrl("phpredisadmin", sites, mailUi), url: toolUrl("phpredisadmin", sites, mailUi), open: webTool("phpredisadmin") },
   ];
   const readyCount = tools.filter((t) => t.installed && t.ready).length;
 
@@ -1046,10 +1062,12 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
       <div className="space-y-1">
         {tools.map((t) => {
           const tiles = tileFor(t.tool);
-          const hint = !t.installed ? "Not installed" : t.ready ? t.readyText : t.need;
+          const noWeb = t.installed && blocked(t.url);
+          const hint = !t.installed ? "Not installed" : noWeb ? NO_SERVER_HINT : t.ready ? t.readyText : t.need;
           return (
             <button
               key={t.tool}
+              title={noWeb ? NO_SERVER_HINT : undefined}
               onClick={() => (t.installed ? t.open() : useAppStore.getState().openService(t.tool))}
               className="group flex w-full items-center gap-3 rounded-xl border border-transparent px-2 py-2 text-left hover:border-line hover:bg-surface-2/60 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:border-transparent disabled:hover:bg-transparent"
             >
@@ -1058,9 +1076,9 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{t.label}</span>
-                <span className={clsx("block truncate text-xs", t.installed && t.ready ? "font-medium text-accent-text" : "text-muted")}>{hint}</span>
+                <span className={clsx("block truncate text-xs", noWeb ? "font-medium text-warn" : t.installed && t.ready ? "font-medium text-accent-text" : "text-muted")}>{hint}</span>
               </span>
-              <ChevronRight size={15} className="shrink-0 text-muted" aria-hidden />
+              {noWeb ? <TriangleAlert size={15} className="shrink-0 text-warn" aria-hidden /> : <ChevronRight size={15} className="shrink-0 text-muted" aria-hidden />}
             </button>
           );
         })}

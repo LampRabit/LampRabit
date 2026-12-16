@@ -21,6 +21,8 @@ Everything added, changed and fixed on the way to the next release, written for 
 - **RabbitMQ gets a virtual host per project**, and Laravel connects to it (`vladimir-yuldashev/laravel-queue-rabbitmq`).
 - **Projects stay apart on shared services**: Laravel's Redis and cache keys and Scout's indexes are prefixed with the project's name.
 
+- With no web server installed, opening a project, phpMyAdmin, Mailpit's inbox or any tool's .test address asks you to install Apache, Nginx or Caddy (one click installs it and opens the page) instead of a browser tab that can't load. The Open buttons show a warning until one is installed, and Home lists it under Needs attention. Tools with a port of their own (Mailpit, KarotX, pgAdmin) can still open on localhost.
+
 ## Changed
 
 - **Updates for KarotX and the Laravel CLI**: Services now offers updates for every service file, including ones added without code. LampRabit's own tools and command-line tools that only publish their newest release (Laravel CLI, Bun, uv) update to any newer version; languages and servers still only get patches in their line.

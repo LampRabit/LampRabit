@@ -1,10 +1,14 @@
 # Current status
 
-Last updated 2026-12-03. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
+Last updated 2026-12-16. Keep this short: where things stand and what comes next. History goes in [history.md](history.md).
 
-## Today (2026-12-03): phase 30, uncommitted
+## Today (2026-12-03): phase 30, committed 2026-12-07
 
-[Plan](../plans/active/phase-30-frameworks-new-project.md), [session](../sessions/2026-12-03-frameworks-new-project.md). 19 new templates (every language), Laravel for Go and Rust through the Laravel CLI (a bundled service), `requires.tools`, and New Project as one screen. Waiting for the user to try it (their first Laravel for Go run hit an engine bug, now fixed). Also done, uncommitted: CLI/MCP `project create` installs what's missing, update checks cover every service file (KarotX, Laravel CLI), smoke installs NVM and has no keyring step. KarotX v0.2.1 is published. Smoke run 47147439651: Windows and Intel macOS failed only on n8n/NVM (fixed); re-run after the commit.
+[Plan](../plans/active/phase-30-frameworks-new-project.md), [session](../sessions/2026-12-03-frameworks-new-project.md). 19 new templates (every language), Laravel for Go and Rust through the Laravel CLI (a bundled service), `requires.tools`, and New Project as one screen. Waiting for the user to try it (their first Laravel for Go run hit an engine bug, now fixed). Also done: CLI/MCP `project create` installs what's missing, update checks cover every service file (KarotX, Laravel CLI), smoke installs NVM and has no keyring step. KarotX v0.2.1 is published. Smoke run 47147439651: Windows and Intel macOS failed only on n8n/NVM, Linux on a Launchpad 503 (both fixed). Committed and pushed 2026-12-07; full smoke run 47869301011 started.
+
+## 2026-12-16
+
+With no web server installed, every Open of a .test address asks to install Apache, Nginx or Caddy, and Open buttons warn ([session](../sessions/2026-12-16-no-web-server.md)); uncommitted, waiting for the user to try it.
 
 ## Released
 

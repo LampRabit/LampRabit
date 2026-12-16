@@ -72,6 +72,8 @@ if (q.get("pg")) {
   services.push(service("postgres", "PostgreSQL", "running", 5432, "18.1"));
   settings.versions.postgres = "18.1";
 }
+// No web server installed (?noServer=1): Open buttons warn and Home asks to install one.
+if (q.get("noServer")) Object.assign(services[0], { installed: false, state: "stopped", version: null, pid: null });
 // Home with problems: MySQL stopped answering, Redis's port is held by another program.
 if (q.get("issues")) {
   Object.assign(services[2], { health: { status: "degraded", detail: "No answer on port 3307 for 30 s", checkedAt: Date.now(), failures: 3 } });
@@ -365,6 +367,8 @@ const guide = q.get("guide");
 if (guide === "guide" || guide === "import") useAppStore.setState({ setupGuideOpen: guide });
 if (q.get("templateEditor")) useAppStore.setState({ templateEditor: {} });
 if (q.get("palette")) useAppStore.setState({ paletteOpen: true });
+// The "install a web server first" dialog, as an Open of phpMyAdmin raises it.
+if (q.get("askServer")) useAppStore.setState({ webServerAsk: { url: "https://phpmyadmin.test/?server=1" } });
 // New Project with a template picked (?newProject=laravel), as if it was the last one used.
 if (q.get("newProject")) {
   localStorage.setItem("lamprabit.newProject.template", q.get("newProject")!);

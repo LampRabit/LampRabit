@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FilePlus2, FolderOpen, Hexagon, Search, X, Play, Puzzle, RefreshCw, RotateCw, Share2, Square, Trash2 } from "lucide-react";
+import { ExternalLink, FilePlus2, FolderOpen, Hexagon, Search, X, Play, Puzzle, RefreshCw, RotateCw, Share2, Square, Trash2, TriangleAlert } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import AddServiceDialog from "../components/AddServiceDialog";
 import NgrokTokens from "../components/NgrokTokens";
@@ -21,6 +21,7 @@ import { infoFor, labelFor, meet, needsNote, serviceLink, unmet, useCatalog } fr
 import RequirementsDialog from "../components/RequirementsDialog";
 import { installKey, readPref, useAppStore, writePref, notifyError } from "../lib/store";
 import { toolUrl } from "../lib/tools";
+import { needsWebServer, NO_SERVER_HINT, useNoWebServer } from "../lib/webServer";
 import { useRuntimeUpdates } from "../lib/updates";
 import { runtimeTiles, tileFor } from "../components/runtimes";
 import { Button, Card, IconTile } from "../components/ui";
@@ -354,6 +355,9 @@ function RuntimeCard({
   const needs = useQuery({ queryKey: ["requirements", runtime], queryFn: () => api.runtimeRequirements(runtime), enabled: (info?.needs.length ?? 0) > 0 });
   const [asking, setAsking] = useState<{ release: Release; requirements: Requirement[] } | null>(null);
   const os = paths.data?.os;
+  // The tool's page is at a .test address and no web server is installed: Open says so.
+  const tld = useQuery({ queryKey: ["settings"], queryFn: api.getSettings }).data?.tld ?? "test";
+  const noWeb = useNoWebServer() && !!url && needsWebServer(url, tld);
   const updates = useRuntimeUpdates().data?.filter((u) => u.runtime === runtime) ?? [];
 
   const catalog = useQuery({
@@ -481,8 +485,8 @@ function RuntimeCard({
             </Button>
           )}
           {url && active && (
-            <Button size="sm" variant="soft" onClick={() => openUrl(url).catch(notifyError)}>
-              <ExternalLink size={14} /> Open
+            <Button size="sm" variant="soft" onClick={() => openUrl(url).catch(notifyError)} title={noWeb ? NO_SERVER_HINT : undefined} className={clsx(noWeb && "border-warn/50 text-warn")}>
+              {noWeb ? <TriangleAlert size={14} /> : <ExternalLink size={14} />} {noWeb ? "Open (needs a web server)" : "Open"}
             </Button>
           )}
           <Button size="sm" variant="ghost" onClick={() => recheck.mutate()} disabled={catalog.isFetching || recheck.isPending} aria-label={`Check for new ${label} versions`} title="Check for new versions">

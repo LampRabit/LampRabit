@@ -25,6 +25,7 @@ import Diagnostics from "./components/Diagnostics";
 import FirstRunDialog from "./components/FirstRunDialog";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import CommandPalette from "./components/CommandPalette";
+import WebServerDialog from "./components/WebServerDialog";
 import { useHotkeys } from "./lib/shortcuts";
 import { useStack } from "./lib/stack";
 import type { PageId } from "./lib/store";
@@ -167,6 +168,7 @@ export default function App() {
   // Mounted only while open (each resets itself on opening).
   const newProjectOpen = useAppStore((s) => s.newProjectOpen);
   const templateEditorOpen = useAppStore((s) => !!s.templateEditor);
+  const webServerAsk = useAppStore((s) => s.webServerAsk);
   usePreload();
   useGlobalShortcuts();
   useStartupUpdateCheck();
@@ -227,6 +229,7 @@ export default function App() {
         <FirstRunDialog />
         <ShortcutsDialog />
         <CommandPalette />
+        {webServerAsk && <WebServerDialog url={webServerAsk.url} onClose={() => useAppStore.getState().askWebServer(null)} />}
       </div>
     </PageToolbarProvider>
   );

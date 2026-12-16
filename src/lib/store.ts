@@ -98,6 +98,12 @@ interface AppStore {
   templateEditor: { yaml?: string; fromWizard?: boolean } | null;
   openTemplateEditor: (editor: { yaml?: string; fromWizard?: boolean }) => void;
   closeTemplateEditor: () => void;
+  /**
+   * The "install a web server first" dialog, opened by an Open that can't work without one;
+   * `url` is what it opens once the server is in.
+   */
+  webServerAsk: { url?: string } | null;
+  askWebServer: (ask: { url?: string } | null) => void;
   /** The keyboard shortcuts help ("?"). */
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
@@ -178,6 +184,8 @@ export const useAppStore = create<AppStore>((set) => ({
   templateEditor: null,
   openTemplateEditor: (templateEditor) => set({ templateEditor }),
   closeTemplateEditor: () => set({ templateEditor: null }),
+  webServerAsk: null,
+  askWebServer: (webServerAsk) => set({ webServerAsk }),
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   connMode: readPref("connMode") === "env" ? "env" : "url",

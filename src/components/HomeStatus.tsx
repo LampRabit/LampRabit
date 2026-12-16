@@ -5,6 +5,7 @@ import { api, type PortOwner, type PortStatus, type ServiceInfo, type ServiceKin
 import { notifyError, useAppStore } from "../lib/store";
 import { infoFor, useCatalog } from "../lib/catalog";
 import { names, stoppedNeeds } from "../lib/dependencies";
+import { hasWebServer } from "../lib/webServer";
 import { formatBytes, formatCpu, useUsage } from "../lib/usage";
 import { useAppStatuses } from "./ProjectRun";
 import { Button } from "./ui";
@@ -65,6 +66,19 @@ export function useIssues(
   const catalog = useCatalog();
 
   const issues: Issue[] = [];
+  // Projects and every tool's .test address go through a web server; without one none opens.
+  if (services.length > 0 && !hasWebServer(services))
+    issues.push({
+      id: "no-web-server",
+      tone: "warn",
+      title: "No web server is installed",
+      detail: "Your projects, phpMyAdmin, Mailpit's inbox and the other tools' .test addresses can't open until Apache, Nginx or Caddy is installed",
+      actions: (
+        <Button size="sm" onClick={() => useAppStore.getState().askWebServer({})}>
+          Install a web server
+        </Button>
+      ),
+    });
   for (const s of services.filter((s) => s.installed)) {
     const running = s.state === "running";
     // Running without a service it works through (pgAdmin while PostgreSQL is stopped).

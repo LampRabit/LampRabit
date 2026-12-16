@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { Code2, Copy, ExternalLink, FolderOpen, GitBranch, Layers, Play, Plus, Radio, Share2, Square } from "lucide-react";
+import { Code2, Copy, ExternalLink, FolderOpen, GitBranch, Layers, Play, Plus, Radio, Share2, Square, TriangleAlert } from "lucide-react";
 import { api, type AppStatus, type Site } from "../lib/api";
 import { useAppStore, notifyError } from "../lib/store";
 import { openUrl } from "../lib/open";
+import { NO_SERVER_HINT, useNoWebServer } from "../lib/webServer";
 import Menu, { type MenuItem } from "./Menu";
 import ProjectAvatar from "./ProjectAvatar";
 import { isActive, useAppActions, useAppStatuses } from "./ProjectRun";
@@ -43,6 +44,8 @@ export default function HomeProjects({ sites, onNew }: { sites: Site[]; onNew: (
 }
 
 function ProjectRow({ site, status }: { site: Site; status?: AppStatus }) {
+  // No web server installed: the open button warns, and asks to install one.
+  const noServer = useNoWebServer();
   const openSite = useAppStore((s) => s.openSite);
   const openService = useAppStore((s) => s.openService);
   const notify = useAppStore((s) => s.notify);
@@ -150,11 +153,11 @@ function ProjectRow({ site, status }: { site: Site; status?: AppStatus }) {
       <button
         type="button"
         onClick={() => openUrl(site.url).catch(notifyError)}
-        className="rounded-lg p-1.5 text-muted hover:bg-surface hover:text-accent-text"
-        title={`Open ${site.url}`}
-        aria-label={`Open ${site.domain}`}
+        className={noServer ? "rounded-lg p-1.5 text-warn hover:bg-surface" : "rounded-lg p-1.5 text-muted hover:bg-surface hover:text-accent-text"}
+        title={noServer ? NO_SERVER_HINT : `Open ${site.url}`}
+        aria-label={noServer ? `Open ${site.domain} (${NO_SERVER_HINT})` : `Open ${site.domain}`}
       >
-        <ExternalLink size={14} />
+        {noServer ? <TriangleAlert size={14} /> : <ExternalLink size={14} />}
       </button>
       <Menu items={items} label={`More for ${site.name}`} plain />
     </li>
