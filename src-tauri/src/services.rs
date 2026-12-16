@@ -1551,7 +1551,8 @@ health: { http: { path: /health } }
     fn every_service_menu_comes_from_its_manifest() {
         let settings = Settings::default();
         let layout = Layout::new(std::env::temp_dir().join("lr-menu-files"));
-        for kind in ServiceKind::all().into_iter().filter(|k| k.manifest().external.is_none()) {
+        // Built-in ones: another test adds and removes local service files meanwhile.
+        for kind in ServiceKind::all().into_iter().filter(|k| !matches!(k, ServiceKind::Plugin(_)) && k.manifest().external.is_none()) {
             let files = menu_files(kind, &settings, &layout);
             let m = kind.manifest();
             // Its config files as the manifest lists them (or its one config), then its log.

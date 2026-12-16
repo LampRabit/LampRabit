@@ -220,7 +220,7 @@ function useItems(): PaletteItem[] {
       }
       // Started outside LampRabit (the Ollama app): its output isn't captured; its own log file, if known.
       if (!s.external) out.push({ id: `logs-${kind}`, title: `${s.label} logs`, group: "Services", keywords: [...words, "errors", "output"], run: () => store.showLogs(kind) });
-      else if (s.logPath) out.push({ id: `logs-${kind}`, title: `${s.label} log file`, group: "Services", keywords: [...words, "errors", "output"], run: () => openPath(s.logPath!).catch(notifyError) });
+      else for (const f of s.files.filter((f) => f.role === "log")) out.push({ id: `logs-${kind}`, title: `${s.label} log file`, group: "Services", keywords: [...words, "errors", "output"], run: () => openPath(f.path).catch(notifyError) });
     }
     // Every runtime and service: its versions and settings on the Services page, or its install.
     const has = (id: string) => (installed.data ?? []).some((r) => r.runtime === id && r.versions.length > 0);

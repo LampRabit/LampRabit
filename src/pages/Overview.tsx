@@ -65,6 +65,7 @@ import {
   type Site,
   type SitesInfo,
 } from "../lib/api";
+import { fileMenuLabel } from "../lib/serviceFiles";
 import { readPref, useAppStore, writePref, type Activity, notifyError } from "../lib/store";
 import { dbTools, preferredTool, toolUrl } from "../lib/tools";
 import { hasWebServer, needsWebServer, NO_SERVER_HINT, useNoWebServer } from "../lib/webServer";
@@ -668,8 +669,8 @@ function ServiceRow({
       Install
     </Button>
   ) : service.external ? (
-    <span className="px-2 text-xs text-muted" title="Started by the Ollama app; quit it there to stop it.">
-      Ollama app
+    <span className="px-2 text-xs text-muted" title={`Started outside LampRabit (the ${service.label} app); quit it there to stop it.`}>
+      {service.label} app
     </span>
   ) : running || loading || service.state === "stopping" ? (
     <>
@@ -713,26 +714,14 @@ function ServiceRow({
       plain={tile}
       items={[
         ...dbMenu,
-        // Only what can be opened: a copy installed outside LampRabit (the Ollama app) has
-        // its own folder and log, or none LampRabit knows of, and its output isn't captured.
-        ...(service.configPath
-          ? [
-              {
-                label: service.kind === "mailpit" || service.configFolder ? "Open data folder" : "Open config file",
-                icon: <FileCog size={15} />,
-                onSelect: () => openPath(service.configPath!).catch(() => notify("error", "Created on first start")),
-              },
-            ]
-          : []),
-        ...(service.logPath
-          ? [
-              {
-                label: service.systemInstall ? "Open its log" : "Open error log",
-                icon: <FileText size={15} />,
-                onSelect: () => openPath(service.logPath!).catch(() => notify("error", "No log file yet")),
-              },
-            ]
-          : []),
+        // Built from what the service says it has (its manifest's config files, data folder
+        // and log): a copy installed outside LampRabit offers only its own, or nothing.
+        ...service.files.map((f) => ({
+          label: fileMenuLabel(f, service.files, service.systemInstall),
+          icon: f.role === "log" ? <FileText size={15} /> : <FileCog size={15} />,
+          onSelect: () => openPath(f.path).catch(() => notify("error", f.role === "log" ? "No log file yet" : "Created on first start")),
+        })),
+        // Its output is captured only when LampRabit started it.
         ...(service.external ? [] : [{ label: "View logs", icon: <ScrollText size={15} />, onSelect: () => showLogs(service.kind) }]),
       ]}
     />

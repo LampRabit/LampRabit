@@ -7,6 +7,7 @@
 3. A friend's Laravel project needs several domains (admin.project.com, staff.project.com…). He moved it from WSL to Windows and tried LampRabit: Redis and PostgreSQL worked, but "there was a lot of troubleshooting with the php.ini" and the multi-domain setup didn't work well. "can you try analysing if possible to fix that."
 4. "don't keep it only for laravel, make sure if this problem can exists into any other framework or language / runtime, fix for that too."
 5. "few of the apps doesn't actually have the config files or they are user installed, so at that time managing them from here LampRabit doesn't allow them. Instead don't show the options which isn't available to do. Like currently Ollama is system installed and LampRabit doesn't allowed to edit it's config, so either provide option to update that else, remove that option from the ollama service's context menu"
+6. "Make sure this is dynamic context menu and not only for ollama"
 
 ## Findings (1)
 
@@ -34,9 +35,10 @@ No logs from the friend; analysed the code and reproduced what could be:
 
 Not done, worth asking: projects living in the WSL filesystem (`\\wsl$`) can't be served (backlog "projects anywhere"); Python processes don't get the Windows CA bundle (see the runtimes decision).
 
-## Built (5)
+## Built (5, 6)
 
-`external.config`/`external.log` in manifests (Ollama's set), `ServiceInfo.configPath`/`logPath` nullable plus `configFolder`/`systemInstall`; the Home service menu and the palette drop what's null, "View logs" goes for a copy LampRabit didn't start; the Services page's Config files card lists only the outside copy's folder. Test `a_copy_installed_elsewhere_offers_only_its_own_files` (ran the system-install branch on this machine). Decision in `runtimes-and-downloads.md`.
+
+`external.config`/`external.log` in manifests (Ollama's set); `ServiceInfo.files` (`services::menu_files`: every `config_files` entry or the one `config`, file or folder, then the log) plus `systemInstall`; the Home service menu and the palette are built from that list only (labels by `lib/serviceFiles.ts`), the Mailpit and "Ollama app" special cases are gone, and the start-up check for an outside copy already serving works for any manifest with `external`; "View logs" goes for a copy LampRabit didn't start; the Services page's Config files card lists only the outside copy's folder. Tests `a_copy_installed_elsewhere_offers_only_its_own_files` (ran the system-install branch on this machine), `every_service_menu_comes_from_its_manifest`, `serviceFiles.test.ts`. Decision in `runtimes-and-downloads.md`.
 
 ## State
 

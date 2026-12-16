@@ -54,9 +54,10 @@ const service = (kind: string, label: string, state: string, port: number, versi
   version,
   installed: true,
   startedAt: state === "running" ? Date.now() - 3_600_000 : null,
-  configPath: `C:\\lampRabit\\etc\\${kind}`,
-  logPath: `C:\\lampRabit\\logs\\${kind}-error.log`,
-  configFolder: false,
+  files: [
+    { role: "config", label: kind, path: `C:\\lampRabit\\etc\\${kind}` },
+    { role: "log", label: `${kind}-error.log`, path: `C:\\lampRabit\\logs\\${kind}-error.log` },
+  ],
   systemInstall: false,
   health: state === "running" ? { status: "healthy", detail: null, checkedAt: Date.now() } : null,
   problem: null,

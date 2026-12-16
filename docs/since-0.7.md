@@ -40,4 +40,4 @@ Everything added, changed and fixed on the way to the next release, written for 
 - A project whose template only uses PostgreSQL (Laravel for Go and Rust) failed with "need PostgreSQL for their database" right after installing PostgreSQL, when neither MariaDB nor MySQL was installed.
 - New project's progress gets its own "Creating …" line after the installs, so a failure is no longer marked against the last install.
 - KarotX 0.2.1 (the database client) starts where the OS has no keychain (WSL, servers, minimal Linux desktops): it keeps its keys in a file only you can read instead of exiting.
-- A service installed outside LampRabit (the Ollama app) no longer offers config and log options that open LampRabit's unused files: its menu shows its own data folder and log where there is one, and nothing it can't open.
+- Service menus list what each service really has: every config file it names (PostgreSQL's `postgresql.conf` and `pg_hba.conf`, FrankenPHP's Caddyfile and `conf.d`), its data folder or log. One installed outside LampRabit (the Ollama app) shows only its own folder and log where there is one, not LampRabit's unused files.

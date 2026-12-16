@@ -435,12 +435,8 @@ export interface ServiceInfo {
   version: string | null;
   installed: boolean;
   startedAt: number | null;
-  /** Null when there's nothing to open: a copy installed outside LampRabit that names no config. */
-  configPath: string | null;
-  /** The config is a folder (its data folder). */
-  configFolder: boolean;
-  /** Null when the copy in use logs somewhere LampRabit doesn't know (the system journal). */
-  logPath: string | null;
+  /** What its menu can open, from its manifest; only that copy's own when it was installed outside LampRabit. */
+  files: ServiceMenuFile[];
   /** The copy in use was installed outside LampRabit (the Ollama app): its settings aren't LampRabit's. */
   systemInstall: boolean;
   health: Health | null;
@@ -449,6 +445,14 @@ export interface ServiceInfo {
   external: boolean;
   /** How apps connect (a URL and .env lines), from the service's manifest. */
   connection?: Connection | null;
+}
+
+/** A config file, data folder or log a service's menu opens. */
+export interface ServiceMenuFile {
+  role: "config" | "folder" | "log";
+  /** The manifest's label, or the file's name. */
+  label: string;
+  path: string;
 }
 
 /** An option a service's manifest declares (`settings:`), with its current value. */
