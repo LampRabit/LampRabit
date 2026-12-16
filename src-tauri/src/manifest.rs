@@ -74,6 +74,7 @@ const BUILT_IN: &[&str] = &[
     include_str!("../services/gradle.yaml"),
     include_str!("../services/erlang.yaml"),
     include_str!("../services/cloudflared.yaml"),
+    include_str!("../services/ngrok.yaml"),
     include_str!("../services/compass.yaml"),
     include_str!("../services/mongotools.yaml"),
     include_str!("../services/phpmyadmin.yaml"),

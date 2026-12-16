@@ -54,3 +54,4 @@ Add one line here whenever something costs time and could bite again.
 - A project moved from WSL brings Linux-only native packages in `node_modules` (`@esbuild/linux-x64`, `@rollup/rollup-linux-*`) and a `.venv` with `bin/` instead of `Scripts\`; `npm install` over them doesn't fix it, deleting the folder first does.
 - `php artisan route:list --json` prints PHP notices to stdout before the JSON with `display_errors = On`: run it with `-d display_errors=stderr`.
 - The screenshot harness's sites need every `Site` field the UI reads (`proxyKeepHost`): a missing one renders as false, not as the backend's default.
+- ngrok's "Latest" download page (and ngrok.com/download, now on bin.ngrok.com) links unversioned files with no checksum; the versioned files and their SHA-256 are only on its archive page (dl.equinox.io/ngrok/ngrok-v3/stable/archive). Its `3.0.0-rc1` entries don't match `\d+\.\d+\.\d+` on purpose (2026-12-16).

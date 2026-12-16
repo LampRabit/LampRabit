@@ -845,6 +845,34 @@ mod tests {
         assert_eq!(f.sha3_256.as_deref().map(str::len), Some(64));
     }
 
+    /// ngrok's release archive: each file's link, then its SHA-256 in a read-only input
+    /// (the layout of dl.equinox.io/ngrok/ngrok-v3/stable/archive, 2026-12-16).
+    #[test]
+    fn ngrok_versions_and_sha256_from_its_archive() {
+        let (m, src) = source_of("ngrok", true);
+        let files = ["darwin-arm64.tar.gz", "darwin-amd64.zip", "darwin-arm64.zip", "windows-amd64.tar.gz", "windows-amd64.zip", "windows-arm64.zip", "windows-386.zip", "linux-amd64.tar.gz", "linux-arm64.tar.gz", "linux-arm.tar.gz"];
+        let mut page = String::new();
+        let mut n = 0u32;
+        for version in ["3.39.15", "3.39.14"] {
+            page.push_str(&format!("<div class=\"version\">{version}</div>\n"));
+            for f in files {
+                n += 1;
+                // Every file its own hash, so a link paired with its neighbour's would show.
+                page.push_str(&format!(
+                    "<div class=\"link\">\n  <div>\n    <a href=\"https://bin.equinox.io/a/Id{n}x/ngrok-v3-{version}-{f}\" class=\"btn download\">\n      <img src=\"/static/img/download.png\" alt=download>\n    </a>\n  </div>\n  <div class=\"archive\">.zip</div>\n  <div class=\"arch\">64-bit</div>\n  <div class=\"sha\">\n    <input type=\"text\" readonly value=\"{n:064x}\">\n  </div>\n  <div class=\"checksum-label\">SHA256</div>\n</div>\n"
+                ));
+            }
+        }
+        let found = from_pages(m, src, src.page.as_ref().unwrap(), &Vars::new(m).unwrap(), vec![(None, "https://dl.equinox.io/ngrok/ngrok-v3/stable/archive".into(), page)]).unwrap();
+        assert_eq!(found.len(), 1, "the newest version, this platform's file: {found:?}");
+        let f = &found[0];
+        assert_eq!(f.version, "3.39.15");
+        let want = src.asset().unwrap().file.replace("{version}", "3.39.15");
+        assert!(f.url.ends_with(&want), "{}", f.url);
+        let id: u32 = f.url.split("/Id").nth(1).and_then(|r| r.split('x').next()).unwrap().parse().unwrap();
+        assert_eq!(f.sha256.as_deref(), Some(format!("{id:064x}").as_str()), "the hash next to its own link");
+    }
+
     #[test]
     fn nginx_versions_from_its_download_page() {
         let (m, src) = source_of("nginx", true);

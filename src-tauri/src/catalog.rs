@@ -141,12 +141,8 @@ fn info(runtime: Runtime) -> RuntimeInfo {
             docs: m.docs.as_deref(),
         };
     }
-    // Only ngrok is left without a manifest: one unversioned download with no checksum.
-    let (label, blurb, source, unavailable): (&str, &str, &str, Option<&str>) = match runtime {
-        Runtime::Ngrok => ("Ngrok", "Public tunnels", "Share sites on a public URL (free account needed)", None),
-        // Services: from their manifest, above.
-        _ => (runtime.id(), "", "", None),
-    };
+    // Every runtime has a manifest; this is only a safe default.
+    let (label, blurb, source, unavailable): (&str, &str, &str, Option<&str>) = (runtime.id(), "", "", None);
     RuntimeInfo {
         id: runtime.id(),
         label,

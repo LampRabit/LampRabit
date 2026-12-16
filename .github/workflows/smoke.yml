@@ -31,7 +31,7 @@ env:
     apache nginx caddy frankenphp php composer mariadb mysql postgres mongodb mongosh
     redis memcached mailpit sqlite meilisearch typesense rustfs minio clickhouse
     java tomcat maven gradle adminer phpmyadmin phppgadmin phpredisadmin karotx
-    bun deno uv git mongotools compass cloudflared laravel-cli
+    bun deno uv git mongotools compass cloudflared ngrok laravel-cli
   # Large downloads and slow starts: weekly, or when asked for.
   HEAVY: elasticsearch opensearch neo4j erlang rabbitmq python pgadmin go rust n8n ollama conda
 

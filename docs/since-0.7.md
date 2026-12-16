@@ -32,6 +32,7 @@ Everything added, changed and fixed on the way to the next release, written for 
 - **Updates for KarotX and the Laravel CLI**: Services now offers updates for every service file, including ones added without code. LampRabit's own tools and command-line tools that only publish their newest release (Laravel CLI, Bun, uv) update to any newer version; languages and servers still only get patches in their line.
 - **PHP is defined by a service file** like every other runtime (only ngrok is left in code): its Services page says the Windows builds are SHA-256 checked, links to PHP's documentation, and search finds it by "laravel", "symfony", "wordpress" or "extensions". The versions offered are the same: 8.1 and newer.
 - Service files can set the oldest version offered (`oldest`), pick a file by its key in a vendor's list, and use `*` in label maps ([docs/services.md](services.md)).
+- ngrok installs a numbered version checked against its published SHA-256 (it was ngrok's unversioned "stable" download, checked only by HTTPS), and gets update notices like every other tool.
 
 ## Fixed
 

@@ -1,0 +1,27 @@
+schema: 1
+id: ngrok
+kind: cli
+name: Ngrok
+category: sharing
+blurb: Public tunnels
+origin: ngrok's versioned builds from its release archive (SHA-256 checked). Shares sites on a public URL; a free ngrok account is needed
+homepage: https://ngrok.com
+license: Proprietary (free plan)
+docs: https://ngrok.com/docs/agent/
+keywords: [share, tunnel, public url]
+
+# ngrok's "Latest" page links unversioned files with no checksum; its archive lists every
+# version's files with their SHA-256 next to each link (one row per file, newest first).
+source:
+  page:
+    url: https://dl.equinox.io/ngrok/ngrok-v3/stable/archive
+    text: true
+    link: 'href="(?P<link>https://bin\.equinox\.io/a/[A-Za-z0-9]+/ngrok-v3-(?P<version>\d+\.\d+\.\d+)-[a-z0-9]+-[a-z0-9]+\.(?:zip|tar\.gz))"(?s:.){0,500}?value="(?P<sha256>[0-9a-f]{64})"'
+  assets:
+    windows-x64: { file: "ngrok-v3-{version}-windows-amd64.zip", archive: zip }
+    windows-arm64: { file: "ngrok-v3-{version}-windows-arm64.zip", archive: zip }
+    linux-x64: { file: "ngrok-v3-{version}-linux-amd64.tar.gz", archive: targz }
+    linux-arm64: { file: "ngrok-v3-{version}-linux-arm64.tar.gz", archive: targz }
+    macos-x64: { file: "ngrok-v3-{version}-darwin-amd64.zip", archive: zip }
+    macos-arm64: { file: "ngrok-v3-{version}-darwin-arm64.zip", archive: zip }
+binary: "ngrok{{exe}}"

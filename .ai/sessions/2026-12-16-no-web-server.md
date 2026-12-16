@@ -8,6 +8,7 @@
 4. "don't keep it only for laravel, make sure if this problem can exists into any other framework or language / runtime, fix for that too."
 5. "few of the apps doesn't actually have the config files or they are user installed, so at that time managing them from here LampRabit doesn't allow them. Instead don't show the options which isn't available to do. Like currently Ollama is system installed and LampRabit doesn't allowed to edit it's config, so either provide option to update that else, remove that option from the ollama service's context menu"
 6. "Make sure this is dynamic context menu and not only for ollama"
+7. "ngrok is currently hardcorded and I verify that the ngrok's stable build provide the checksum to verify the signature. can you make it similar embeded to the service.yaml file ? If any challenge or technical difficulties let me know"
 
 ## Findings (1)
 
@@ -39,6 +40,10 @@ Not done, worth asking: projects living in the WSL filesystem (`\\wsl$`) can't b
 
 
 `external.config`/`external.log` in manifests (Ollama's set); `ServiceInfo.files` (`services::menu_files`: every `config_files` entry or the one `config`, file or folder, then the log) plus `systemInstall`; the Home service menu and the palette are built from that list only (labels by `lib/serviceFiles.ts`), the Mailpit and "Ollama app" special cases are gone, and the start-up check for an outside copy already serving works for any manifest with `external`; "View logs" goes for a copy LampRabit didn't start; the Services page's Config files card lists only the outside copy's folder. Tests `a_copy_installed_elsewhere_offers_only_its_own_files` (ran the system-install branch on this machine), `every_service_menu_comes_from_its_manifest`, `serviceFiles.test.ts`. Decision in `runtimes-and-downloads.md`.
+
+## Built (7)
+
+`services/ngrok.yaml` (kind `cli`, `page` source with `text: true` over the release archive, SHA-256 per file); `ngrok_releases`, the catalog's ngrok fallback and the `marker` special case removed from Rust; ngrok in the update check and in `smoke.yml`. Test `ngrok_versions_and_sha256_from_its_archive`; `live_manifest_catalogs` gives `ngrok 3.39.15 [sha256]`; a throwaway live test downloaded, checked, extracted and ran `ngrok version 3.39.15` (then removed). Decision reversal recorded in `services-manifests.md`, phase 27 plan, status, download sources, pitfalls.
 
 ## State
 

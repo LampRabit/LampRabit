@@ -19,7 +19,7 @@ With no web server installed, every Open of a .test address asks to install Apac
 
 ## Next
 
-Phase 27 has nothing left before 1.0 except ngrok, which stays in Rust, and `scope: project`/adapters, which go with phase 29. The marketplace (step D) waits for a stable 1.0. Also waiting: phase 29's next steps (try it in the app, more framework adapters), then the roadmap order below.
+Phase 27 has nothing left before 1.0 but `scope: project`/adapters (ngrok moved to YAML on 2026-12-16, with checksums), which go with phase 29. The marketplace (step D) waits for a stable 1.0. Also waiting: phase 29's next steps (try it in the app, more framework adapters), then the roadmap order below.
 
 ## In progress: phase 27, pluggable services (branch `dev-1.0`)
 
@@ -41,7 +41,7 @@ Plan: [../plans/active/phase-27-pluggable-services.md](../plans/active/phase-27-
 | E7e Git (MinGit, `.windows.1` tags) and Python (`json` over its GitHub release, `version_match`) in YAML | done 2026-11-27 |
 | E7f SQLite (page `text: true` with SHA3), conda and Rust (installers through `install:` with `env`, `expect`, `remove`; `|backslash` filter) in YAML | done 2026-11-28; real installs checked by the smoke test on Windows |
 | E7g PHP in YAML (`services/php.yaml`; engine: object `files` with `@key`, `oldest`, `*` in label maps) | done 2026-11-29, uncommitted; live catalog and Windows smoke pass |
-| E7 rest: PHP moves to YAML **after the 0.7.0 release**; ngrok **stays in Rust** (one unversioned URL, no checksum) | the user's choices, 2026-11-28 |
+| E7 rest: PHP moves to YAML **after the 0.7.0 release**; ngrok stayed in Rust (one unversioned URL, no checksum) until 2026-12-16, when the user found its checksummed archive: now `services/ngrok.yaml` | the user's choices, 2026-11-28 |
 | `scope: project`, connection adapters | **with** Firebase/PocketBase and service binding (the user, 2026-11-26: "start the other things one by one") |
 | Add/Remove a service in the running app (add, install, remove version, remove service) | done: the user tested it 2026-11-26, works; New Project's auto-install also tested and works |
 | macOS through CI (`workflow_dispatch` on `dev-1.0`) | CI passes on macOS, Windows and Linux at `36a5bf2` (2026-11-27). Smoke run at `ab34fc8` failed (macOS hung on a hosts prompt, Linux 6 failures); fixed 2026-11-28, uncommitted, smoke to re-run ([session](../sessions/2026-11-28-smoke-tunnels-hydradb.md)) |

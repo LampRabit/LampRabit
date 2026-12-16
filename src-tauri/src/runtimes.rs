@@ -256,11 +256,7 @@ impl Runtime {
         if let Some(m) = crate::manifest::get(self.id()) {
             return m.marker();
         }
-        match self {
-            Self::Ngrok => PathBuf::from(exe("ngrok")),
-            // Services: from their manifest, above.
-            _ => PathBuf::new(),
-        }
+        PathBuf::new()
     }
 }
 
@@ -367,7 +363,6 @@ async fn fetch_available(client: &reqwest::Client, runtime: Runtime) -> Result<V
     let mut releases = match runtime {
         // Services whose manifest says where their releases are (src-tauri/services/).
         _ if crate::manifest::get(runtime.id()).is_some() => manifest_releases(client, runtime).await?,
-        Runtime::Ngrok => ngrok_releases(),
         _ => return Err(unsupported(runtime.id())),
     };
     releases.sort_by_key(|r| std::cmp::Reverse(version_key(&r.version)));
@@ -606,28 +601,6 @@ pub fn compass_program(home: &Path) -> Option<PathBuf> {
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_lowercase();
         p.is_file() && name.contains("compass") && (if cfg!(windows) { name.ends_with(".exe") && !name.contains("update") } else { !name.contains('.') })
     })
-}
-
-/// ngrok publishes a "v3 stable" download per platform, without a version number in the
-/// URL or a checksum, so this download relies on HTTPS.
-fn ngrok_releases() -> Vec<Release> {
-    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" };
-    let (os, ext, archive) = match std::env::consts::OS {
-        "windows" => ("windows", "zip", Archive::Zip),
-        "macos" => ("darwin", "zip", Archive::Zip),
-        _ => ("linux", "tgz", Archive::TarGz),
-    };
-    vec![Release {
-        runtime: Runtime::Ngrok,
-        version: "3-stable".into(),
-        url: format!("https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-{os}-{arch}.{ext}"),
-        sha256: None,
-        sha512: None,
-        md5: None,
-        sha3_256: None,
-        archive,
-        label: Some("Stable channel".into()),
-    }]
 }
 
 /// phpRedisAdmin talks to Redis through Predis, normally installed by Composer. LampRabit
@@ -1000,12 +973,12 @@ fn any_newer(m: &crate::manifest::Manifest) -> bool {
 
 /// Newer releases for installed versions: patches in the same "major.minor" line (PHP
 /// 8.4.27 → 8.4.30), never a jump to a new minor that could change behaviour, except for the
-/// tools `any_newer` allows. Every runtime and service file is checked but ngrok (one
-/// unversioned download), cloudflared (updates itself) and Rust (rustup updates it).
+/// tools `any_newer` allows. Every runtime and service file is checked but cloudflared
+/// (updates itself) and Rust (rustup updates it).
 pub async fn updates(client: &reqwest::Client, layout: &Layout) -> Vec<UpdateNotice> {
     let checks = Runtime::all()
         .into_iter()
-        .filter(|r| !matches!(r, Runtime::Ngrok | Runtime::Cloudflared | Runtime::Rust))
+        .filter(|r| !matches!(r, Runtime::Cloudflared | Runtime::Rust))
         .map(|runtime| async move {
             let any = crate::manifest::get(runtime.id()).is_some_and(any_newer);
             let installed = installed(layout, runtime);

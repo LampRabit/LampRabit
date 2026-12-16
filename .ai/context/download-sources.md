@@ -22,6 +22,7 @@ FlyEnv (BSD-3) supports nearly all of these, but it downloads from its own mirro
 | OpenSearch / Elasticsearch | official tarballs/zips with a bundled JDK | SHA-512 | 1 GB+ RAM |
 | RabbitMQ | GitHub rabbitmq-server (generic-unix, windows zip) | SHA-256 | needs Erlang; no official Linux Erlang binaries |
 | Ollama | GitHub ollama | SHA-256 file | detect an existing install first |
+| ngrok | dl.equinox.io/ngrok/ngrok-v3/stable/archive (versioned files on bin.equinox.io; the "Latest" page's unversioned links have no checksum) | SHA-256 next to each link | a 2.7 MB page of every version; free account needed to use it |
 | n8n | npm, run on LampRabit's Node | npm integrity | needs Node |
 | Python | GitHub astral-sh/python-build-standalone (what uv uses) | SHA-256 | none |
 | Go | go.dev/dl/?mode=json | SHA-256 | none |
