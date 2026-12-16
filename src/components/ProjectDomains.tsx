@@ -7,7 +7,7 @@ import clsx from "clsx";
 import { api, type DomainTarget, type Settings, type Site } from "../lib/api";
 import { notifyError } from "../lib/store";
 import DomainTargetPicker, { targetHint } from "./DomainTargetPicker";
-import { Button, Card } from "./ui";
+import { Button, Card, Switch } from "./ui";
 
 /** A subdomain being edited: what's typed before the project's domain, and where it goes. */
 interface Row {
@@ -117,6 +117,15 @@ export default function ProjectDomains({ site, settings }: { site: Site; setting
     if (i < savedRows.length) saveList.mutate(savedRows.filter((_, j) => j !== i));
   };
   const open = (host: string) => openUrl(urlFor(site, host)).catch(notifyError);
+
+  // Whether the app behind a port is told which domain was asked for. PHP (and Tomcat) get it
+  // by default; dev servers get their own address, since Vite refuses hosts it doesn't know.
+  const keepHost = site.proxyKeepHost;
+  const saveKeep = useMutation({
+    mutationFn: (keep: boolean) => api.setSiteKeepHost(site.name, keep),
+    onSuccess: invalidate,
+    onError: notifyError,
+  });
 
   const mainDirty = !same(main, savedMain);
   const mainProblem = problem({ label: "main", target: main }, []);
@@ -248,6 +257,22 @@ export default function ProjectDomains({ site, settings }: { site: Site; setting
           );
         })}
       </ul>
+
+      {/* Only matters when a domain goes to a port (a dev server or process); files are
+          served by the web server, which always knows the domain. */}
+      {(site.proxy != null || ports.length > 0) && (
+        <div className="flex items-start gap-3 border-t border-line px-5 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm">Pass the domain to the app</div>
+            <p className="text-xs text-muted">
+              {keepHost
+                ? `The app sees the domain asked for (${rows[0]?.label ? `${rows[0].label}${suffix}` : site.domain}), so one app can answer differently on each domain. Vite needs these domains in server.allowedHosts, Django in ALLOWED_HOSTS.`
+                : "The app sees its own address (127.0.0.1 and its port), so every domain that goes to it looks the same to it. Turn this on when the app tells its domains apart (an admin domain, tenants)."}
+            </p>
+          </div>
+          <Switch checked={keepHost} onChange={(v) => saveKeep.mutate(v)} busy={saveKeep.isPending} label="Pass the domain to the app" />
+        </div>
+      )}
 
       {rows.length === 0 && (
         <p className="border-t border-line px-5 py-3 text-xs text-muted">

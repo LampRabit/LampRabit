@@ -1020,6 +1020,13 @@ pub struct External {
     pub args: Vec<Arg>,
     #[serde(default)]
     pub env: Ordered<Text>,
+    /// That copy's own data folder or config file and its log, the first that exists. The
+    /// service's menu offers them while that copy is the one in use; without them it offers
+    /// neither (LampRabit's own files mean nothing to it).
+    #[serde(default)]
+    pub config: Vec<Arg>,
+    #[serde(default)]
+    pub log: Vec<Arg>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1841,7 +1848,7 @@ impl Manifest {
             out.extend(e.args.iter().chain(&e.stop).flat_map(Arg::all));
         }
         if let Some(x) = &self.external {
-            out.extend(x.paths.iter().chain(&x.args).flat_map(Arg::all));
+            out.extend(x.paths.iter().chain(&x.args).chain(&x.config).chain(&x.log).flat_map(Arg::all));
             out.extend(x.env.iter().flat_map(|(_, t)| t.all()));
         }
         out.extend(self.vars.iter().flat_map(|(_, cases)| cases.iter().flat_map(|c| c.value.as_deref().into_iter().chain(c.glob.as_deref()))));

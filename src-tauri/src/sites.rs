@@ -731,8 +731,9 @@ pub fn scan(settings: &Settings, layout: &Layout) -> Vec<Site> {
                 tool: None,
                 proxy,
                 // PHP servers (artisan serve, php -S) accept any host and build links from it;
-                // Node dev servers get their own address, since Vite refuses hosts it doesn't know.
-                proxy_keep_host: language == Language::Php || tomcat,
+                // Node dev servers get their own address, since Vite refuses hosts it doesn't
+                // know, unless the project asks for the domain (an app with several domains).
+                proxy_keep_host: own.and_then(|s| s.keep_host).unwrap_or(language == Language::Php || tomcat),
                 app,
                 node_project,
                 language,

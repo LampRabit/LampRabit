@@ -249,6 +249,23 @@ pub(crate) async fn set_site_domains(app: AppHandle, state: State<'_, AppState>,
     restart_web_servers(&app, &state).await
 }
 
+/// Whether a project's app is sent the domain asked for rather than its own address (None:
+/// the default for its language), for apps that answer on several domains.
+#[tauri::command]
+pub(crate) async fn set_site_keep_host(app: AppHandle, state: State<'_, AppState>, name: String, keep: Option<bool>) -> Result<()> {
+    let _op = state.ops.lock().await;
+    let (_, layout) = state.snapshot().await;
+    project_dir(&layout, &name)?;
+    state.update_settings(|s| s.sites.entry(name.clone()).or_default().keep_host = keep).await?;
+    let what = match keep {
+        Some(true) => "gets the domain asked for",
+        Some(false) => "gets its own address",
+        None => "gets its language's default",
+    };
+    logs::system(&app, logs::Level::Info, format!("{name}'s app {what}"));
+    restart_web_servers(&app, &state).await
+}
+
 /// Sets where a project's main domain goes: by hand (its files or a folder, a port, a
 /// process), or None to follow what's running.
 #[tauri::command]

@@ -319,7 +319,7 @@ once:
 
 A command may have `path` (folders put in front of PATH), `cwd` and `env` (variables for that command only: rustup's `RUSTUP_HOME` and `CARGO_HOME` inside the install). `install` may also have `expect`, paths that must exist once the steps ran (an installer can exit 0 without installing; `on` picks per platform), and `remove`, paths deleted once everything worked (the installer itself). A single-file download with install steps is saved as `source.save_as` (`pgadmin4-{version}-py3-none-any.whl`; give each platform's source its own when the names differ, `Miniforge3.exe` and `Miniforge3.sh`). `{{ports.<id>.<port>}}` is another service's port, and `if: installed.<id>` holds when that service is installed. A var case can be a `glob` instead of a `value`: the first existing path that matches (`{{home}}/venv/lib/python*/site-packages/pgadmin4`).
 
-LampRabit's own manifests may also use `external` (a copy installed by the software's own installer, used while LampRabit has none; `paths` may read `{{env.<VAR>}}`) and `run.elevated` (Windows with administrator rights: LampRabit starts the service with these arguments and stands in for it, as PostgreSQL needs).
+LampRabit's own manifests may also use `external` (a copy installed by the software's own installer, used while LampRabit has none; `paths` may read `{{env.<VAR>}}`; `config` and `log` name that copy's own data folder or config file and its log, the first that exists, and are all its menu offers while it's the one in use) and `run.elevated` (Windows with administrator rights: LampRabit starts the service with these arguments and stands in for it, as PostgreSQL needs).
 
 ### Backups: `backup`
 

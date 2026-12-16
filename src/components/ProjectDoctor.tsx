@@ -45,8 +45,10 @@ export default function ProjectDoctor({ site, onCommands }: { site: Site; onComm
     mutationFn: (issue: DoctorIssue) => api.doctorFix(site.name, issue.id),
     onSuccess: (done, issue) => {
       setConfirming(null);
-      notify("info", issue.fix?.action.kind === "runCommand" ? `${done}: running, its output is under Commands` : `Fixed: ${done}`);
-      if (issue.fix?.action.kind === "runCommand") onCommands();
+      // A fix that runs a command (a reinstall too) goes on under Commands.
+      const runs = issue.fix?.action.kind === "runCommand" || issue.fix?.action.kind === "reinstallDeps";
+      notify("info", runs ? `${done}: running, its output is under Commands` : `Fixed: ${done}`);
+      if (runs) onCommands();
       // A fix can change nearly anything the project card shows.
       for (const key of ["doctor", "project-facts", "database-status", "sites", "services", "settings", "git-status"]) queryClient.invalidateQueries({ queryKey: [key] });
     },

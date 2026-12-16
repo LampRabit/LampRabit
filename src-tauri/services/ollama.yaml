@@ -48,5 +48,13 @@ external:
   args: [serve]
   env:
     OLLAMA_HOST: "127.0.0.1:{{port.api}}"
+  # The Ollama app has no config file (its settings are in its own window): its folder holds
+  # the models. Its log; on Linux it logs to the system journal.
+  config:
+    - { value: "{{env.USERPROFILE}}/.ollama", on: [windows] }
+    - { values: ["{{env.HOME}}/.ollama", /usr/share/ollama/.ollama], on: [macos, linux] }
+  log:
+    - { value: "{{env.LOCALAPPDATA}}/Ollama/server.log", on: [windows] }
+    - { value: "{{env.HOME}}/.ollama/logs/server.log", on: [macos] }
 keywords: [ai, llm, models, chat]
 docs: https://docs.ollama.com/

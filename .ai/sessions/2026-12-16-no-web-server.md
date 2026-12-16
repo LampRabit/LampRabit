@@ -1,9 +1,12 @@
-# 2026-12-16: installed app's error, "install a web server first"
+# 2026-12-16: installed app's error, "install a web server first", multi-domain projects moved from WSL
 
 ## What the user asked
 
 1. "I've installed the lamprabit, but It is showing an error, can you analyze that and let me know what wrong there"
 2. "without any proxy server like Apache or nginx, phpmyadmin, mailpit or any other service doesn't work. So If none of them installed, Ask user to install and without that show something on the open buttons which can tell strongly install the any of the apache, nginx or caddy."
+3. A friend's Laravel project needs several domains (admin.project.com, staff.project.com…). He moved it from WSL to Windows and tried LampRabit: Redis and PostgreSQL worked, but "there was a lot of troubleshooting with the php.ini" and the multi-domain setup didn't work well. "can you try analysing if possible to fix that."
+4. "don't keep it only for laravel, make sure if this problem can exists into any other framework or language / runtime, fix for that too."
+5. "few of the apps doesn't actually have the config files or they are user installed, so at that time managing them from here LampRabit doesn't allow them. Instead don't show the options which isn't available to do. Like currently Ollama is system installed and LampRabit doesn't allowed to edit it's config, so either provide option to update that else, remove that option from the ollama service's context menu"
 
 ## Findings (1)
 
@@ -19,6 +22,22 @@ The installed 0.7.0's log (`<root>/logs/lampRabit.log`) showed the Laravel templ
 
 Decision recorded in `context/decisions/web-servers.md`; user-facing line in `docs/since-0.7.md`.
 
+## Findings and work (3, 4)
+
+No logs from the friend; analysed the code and reproduced what could be:
+
+- **php.ini**: regenerated on every start, and the palette/CLI/MCP pointed people at it, so hand edits vanished. Now `etc/php/php.custom.ini` (kept, appended last, also for FrankenPHP); the generated file says so; listed first in `all_config_files` (the `php.ini` label is unchanged: the smoke test keys on it).
+- **cURL on Windows** (reproduced with PHP 8.5.13): no CA bundle, so `Http::`/Guzzle failed with error 60 while streams worked. `curl.cainfo` → `etc/php/cacert.pem` (Windows roots via `rustls-native-certs` + LampRabit's CA); verified a bundle exported from the store fixes it.
+- **Multi-domain**: extra domains must be subdomains of `<folder>.test` (decision kept), the hosts file has no wildcards, and nothing told a moved project why its domains didn't work. Doctor now: cookie/session domain keys, `.env` own-address keys on the old domain (one-click swap), Laravel/Symfony route domains not served (one-click add), `{tenant}` wildcards, Laravel config cache from elsewhere.
+- **Other languages (4)**: same `.env` checks for every framework; `node_modules`/`.venv` built on Linux (one-click reinstall); non-PHP apps get `127.0.0.1` as Host, so a project setting "Pass the domain to the app" (Domains tab) plus a doctor nudge.
+- Tests: 7 new Rust tests (doctor helpers, `.env` swap, route-list parsing for both frameworks, other-system deps, keep-host, php.ini). Screenshot views `doctor-moved`, `domains`, `domains-node(-dark)`; harness `?moved=1`, `?project=`.
+
+Not done, worth asking: projects living in the WSL filesystem (`\\wsl$`) can't be served (backlog "projects anywhere"); Python processes don't get the Windows CA bundle (see the runtimes decision).
+
+## Built (5)
+
+`external.config`/`external.log` in manifests (Ollama's set), `ServiceInfo.configPath`/`logPath` nullable plus `configFolder`/`systemInstall`; the Home service menu and the palette drop what's null, "View logs" goes for a copy LampRabit didn't start; the Services page's Config files card lists only the outside copy's folder. Test `a_copy_installed_elsewhere_offers_only_its_own_files` (ran the system-install branch on this machine). Decision in `runtimes-and-downloads.md`.
+
 ## State
 
-tsc, `npm test` (121) and `npm run build` pass; screenshots checked in both themes. Uncommitted. Next: the user tries it in the app (install with no web server, click an Open).
+tsc, `npm test` (121), `npm run build`, `cargo test --lib` (197 + new) pass; screenshots checked in both themes. Uncommitted. Next: the user tries both in the app; ideally the friend runs the doctor on his project.

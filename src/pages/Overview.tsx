@@ -713,17 +713,27 @@ function ServiceRow({
       plain={tile}
       items={[
         ...dbMenu,
-        {
-          label: service.kind === "mailpit" ? "Open data folder" : "Open config file",
-          icon: <FileCog size={15} />,
-          onSelect: () => openPath(service.configPath).catch(() => notify("error", "Created on first start")),
-        },
-        {
-          label: "Open error log",
-          icon: <FileText size={15} />,
-          onSelect: () => openPath(service.logPath).catch(() => notify("error", "No log file yet")),
-        },
-        { label: "View logs", icon: <ScrollText size={15} />, onSelect: () => showLogs(service.kind) },
+        // Only what can be opened: a copy installed outside LampRabit (the Ollama app) has
+        // its own folder and log, or none LampRabit knows of, and its output isn't captured.
+        ...(service.configPath
+          ? [
+              {
+                label: service.kind === "mailpit" || service.configFolder ? "Open data folder" : "Open config file",
+                icon: <FileCog size={15} />,
+                onSelect: () => openPath(service.configPath!).catch(() => notify("error", "Created on first start")),
+              },
+            ]
+          : []),
+        ...(service.logPath
+          ? [
+              {
+                label: service.systemInstall ? "Open its log" : "Open error log",
+                icon: <FileText size={15} />,
+                onSelect: () => openPath(service.logPath!).catch(() => notify("error", "No log file yet")),
+              },
+            ]
+          : []),
+        ...(service.external ? [] : [{ label: "View logs", icon: <ScrollText size={15} />, onSelect: () => showLogs(service.kind) }]),
       ]}
     />
   );

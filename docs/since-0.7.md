@@ -23,6 +23,10 @@ Everything added, changed and fixed on the way to the next release, written for 
 
 - With no web server installed, opening a project, phpMyAdmin, Mailpit's inbox or any tool's .test address asks you to install Apache, Nginx or Caddy (one click installs it and opens the page) instead of a browser tab that can't load. The Open buttons show a warning until one is installed, and Home lists it under Needs attention. Tools with a port of their own (Mailpit, KarotX, pgAdmin) can still open on localhost.
 
+- Your own php.ini settings go in `etc/php/php.custom.ini`, which LampRabit adds after its own and keeps (php.ini is rewritten every time PHP starts, so edits there were lost). The generated php.ini says so at the top, and the command palette and `lamprabit files` list the file.
+- Projects moved from WSL, a server or Valet: the project doctor finds, in any language, a cookie or session domain browsers refuse here, `.env` addresses still on the old domain (one fix swaps them), route domains Laravel and Symfony answer on that aren't served yet (one fix adds them), a Laravel config cache made elsewhere, and `node_modules` or a Python `.venv` built on Linux (one fix reinstalls).
+- Domains → **Pass the domain to the app**: a Node, Python, Go or Ruby app behind a domain can be sent the domain asked for instead of `127.0.0.1`, so one app can answer differently on `admin.shop.test` and `shop.test`. The doctor suggests it when a project has several domains.
+
 ## Changed
 
 - **Updates for KarotX and the Laravel CLI**: Services now offers updates for every service file, including ones added without code. LampRabit's own tools and command-line tools that only publish their newest release (Laravel CLI, Bun, uv) update to any newer version; languages and servers still only get patches in their line.
@@ -31,6 +35,9 @@ Everything added, changed and fixed on the way to the next release, written for 
 
 ## Fixed
 
+- PHP on Windows can make HTTPS requests with cURL (Laravel's `Http`, Guzzle, Stripe, Socialite…): it had no CA bundle and failed with "cURL error 60". It now trusts what Windows trusts, company proxies and antivirus included, and LampRabit's own CA, so one local site can call another over HTTPS.
+
 - A project whose template only uses PostgreSQL (Laravel for Go and Rust) failed with "need PostgreSQL for their database" right after installing PostgreSQL, when neither MariaDB nor MySQL was installed.
 - New project's progress gets its own "Creating …" line after the installs, so a failure is no longer marked against the last install.
 - KarotX 0.2.1 (the database client) starts where the OS has no keychain (WSL, servers, minimal Linux desktops): it keeps its keys in a file only you can read instead of exiting.
+- A service installed outside LampRabit (the Ollama app) no longer offers config and log options that open LampRabit's unused files: its menu shows its own data folder and log where there is one, and nothing it can't open.

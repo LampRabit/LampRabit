@@ -8,7 +8,7 @@ Last updated 2026-12-16. Keep this short: where things stand and what comes next
 
 ## 2026-12-16
 
-With no web server installed, every Open of a .test address asks to install Apache, Nginx or Caddy, and Open buttons warn ([session](../sessions/2026-12-16-no-web-server.md)); uncommitted, waiting for the user to try it.
+With no web server installed, every Open of a .test address asks to install Apache, Nginx or Caddy, and Open buttons warn. Projects moved from WSL with several domains: `php.custom.ini`, a cURL CA bundle on Windows, doctor checks for every framework (cookie domains, `.env` on the old domain, route domains, deps built on Linux) and "Pass the domain to the app" ([session](../sessions/2026-12-16-no-web-server.md)). Uncommitted, waiting for the user to try it.
 
 ## Released
 

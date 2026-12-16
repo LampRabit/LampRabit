@@ -24,7 +24,8 @@ const site = (name: string, framework: string | null, language: string, extra: R
   url: `https://${name.toLowerCase()}.test`,
   modified: Date.now() - 600_000,
   tool: null,
-  proxy: null,
+  proxy: language === "node" ? "http://127.0.0.1:5173/" : null,
+  proxyKeepHost: language === "php",
   app: null,
   nodeProject: language === "node",
   language,
@@ -55,6 +56,8 @@ const service = (kind: string, label: string, state: string, port: number, versi
   startedAt: state === "running" ? Date.now() - 3_600_000 : null,
   configPath: `C:\\lampRabit\\etc\\${kind}`,
   logPath: `C:\\lampRabit\\logs\\${kind}-error.log`,
+  configFolder: false,
+  systemInstall: false,
   health: state === "running" ? { status: "healthy", detail: null, checkedAt: Date.now() } : null,
   problem: null,
   external: false,
@@ -183,6 +186,15 @@ const answers: Record<string, unknown> = {
   database_status: { engine: "mariadb", label: "MariaDB", database: "dummy_project", installed: false, running: false, exists: null, port: 3306, reason: "The project connects to port 3306, which is MariaDB's in LampRabit (MySQL uses 3307).", alternative: { engine: "mysql", label: "MySQL", port: 3307 } },
   project_doctor: q.get("healthy")
     ? []
+    : q.get("moved")
+    ? // A multi-domain app moved from WSL: what the doctor finds (doctor.rs's wording).
+      [
+        { id: "cookie-domain-session_domain", severity: "error", title: "SESSION_DOMAIN doesn't match the site", detail: "SESSION_DOMAIN is .project.com, so browsers refuse the cookie on dummy-project.test: logins don't stick and forms fail their CSRF check (Laravel shows \"419 Page Expired\", Django a 403).", fix: { label: "Set SESSION_DOMAIN to .dummy-project.test", preview: "Changes SESSION_DOMAIN in .env to .dummy-project.test.", action: { kind: "setEnv" } } },
+        { id: "deps-other-system-node", severity: "error", title: "node_modules was installed on another system", detail: "It has @esbuild/linux-x64 built for Linux (WSL?) and nothing for this computer, so Vite, esbuild and the other native tools fail (\"installed esbuild for another platform\", \"Cannot find module @rollup/rollup-…\").", fix: { label: "Reinstall with npm install", preview: "Deletes node_modules, then runs npm install (its output shows under Commands).", action: { kind: "reinstallDeps" } } },
+        { id: "foreign-domain-project.com", severity: "warning", title: "The routes answer on project.com, not dummy-project.test", detail: "admin.project.com, staff.project.com are built from project.com in .env, which this computer doesn't serve. Here the project is dummy-project.test.", fix: { label: "Use dummy-project.test in .env", preview: "Changes project.com to dummy-project.test in .env's APP_URL, APP_DOMAIN, SESSION_DOMAIN (admin.project.com becomes admin.dummy-project.test). Then add the subdomains the routes use from here.", action: { kind: "replaceEnvDomain" } } },
+        { id: "route-domains", severity: "warning", title: "2 of the routes' domains aren't served", detail: "The project's routes answer on admin.dummy-project.test, staff.dummy-project.test, but LampRabit only serves dummy-project.test: they won't resolve or open.", fix: { label: "Add 2 domains", preview: "Serves admin.dummy-project.test, staff.dummy-project.test where dummy-project.test goes (the project's files), with hosts entries and certificates, and restarts the web server.", action: { kind: "addDomains" } } },
+        { id: "route-wildcards", severity: "info", title: "Routes answer on {tenant}.dummy-project.test", detail: "The hosts file can't hold a wildcard, so each subdomain you use needs adding under Domains (like acme.dummy-project.test).", fix: null },
+      ]
     : [
         { id: "php-version", severity: "error", title: "PHP 8.1.31 doesn't match the project", detail: "composer.json asks for PHP ^8.3.", fix: { label: "Use PHP 8.4.14", preview: "Sets dummy-project's PHP to 8.4.14 (other projects keep theirs) and restarts the web server.", action: { kind: "setPhp", version: "8.4.14" } } },
         { id: "db-missing", severity: "error", title: "MariaDB isn't installed", detail: "The project connects to port 3306, which is MariaDB's in LampRabit (MySQL uses 3307).", fix: { label: "Use MySQL", preview: "Points the project at MySQL (port 3307) in its config.", action: { kind: "switchDatabase", engine: "mysql" } } },
@@ -367,6 +379,8 @@ const guide = q.get("guide");
 if (guide === "guide" || guide === "import") useAppStore.setState({ setupGuideOpen: guide });
 if (q.get("templateEditor")) useAppStore.setState({ templateEditor: {} });
 if (q.get("palette")) useAppStore.setState({ paletteOpen: true });
+// One project picked on Sites (?project=LampVites), as Home's list opens it.
+if (q.get("project")) useAppStore.setState({ siteFocus: `C:\\lampRabit\\www\\${q.get("project")}` });
 // The "install a web server first" dialog, as an Open of phpMyAdmin raises it.
 if (q.get("askServer")) useAppStore.setState({ webServerAsk: { url: "https://phpmyadmin.test/?server=1" } });
 // New Project with a template picked (?newProject=laravel), as if it was the last one used.

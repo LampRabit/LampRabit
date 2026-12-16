@@ -64,6 +64,8 @@ trash = "5"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_System_Console", "Win32_Storage_FileSystem"] }
 winreg = "0.55"
+# Windows' trusted roots as a PEM bundle for PHP's cURL, which can't read the certificate store.
+rustls-native-certs = "0.8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

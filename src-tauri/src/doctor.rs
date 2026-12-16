@@ -57,6 +57,14 @@ pub enum FixAction {
     CreateDatabase,
     SwitchDatabase { engine: manage::Engine },
     SetEnv { key: String, value: String },
+    /// Serves these subdomains of the project too, where its main domain goes.
+    AddDomains { hosts: Vec<String> },
+    /// Swaps a domain for the project's own in .env's values (project.com → project.test).
+    ReplaceEnvDomain { from: String, to: String },
+    /// Sends the app the domain asked for (Host) instead of its own address.
+    SetKeepHost { keep: bool },
+    /// Deletes a dependency folder built for another system, then runs the install command.
+    ReinstallDeps { folder: String, command: String },
     ApplySites,
     TrustCa,
     /// Installs a Node version with NVM.
@@ -110,6 +118,15 @@ pub struct Input<'a> {
     pub language: &'a str,
     pub framework: Option<&'a str>,
     pub url: &'a str,
+    /// Its main domain (shop.test) and its extra domains (admin.shop.test…).
+    pub domain: &'a str,
+    pub extra_domains: Vec<String>,
+    /// Extra domains that go where the main domain goes (the same app).
+    pub extra_to_main: Vec<String>,
+    /// The domain goes to a port (a dev server or process) rather than files.
+    pub proxied: bool,
+    /// That app is sent the domain asked for, not its own address.
+    pub keep_host: bool,
     pub ssl: bool,
     /// The PHP version the project runs on, and every installed one.
     pub php: Option<&'a str>,
@@ -248,6 +265,20 @@ pub async fn check(input: &Input<'_>) -> Vec<Issue> {
             );
         }
     }
+    // Frameworks that can list their routes' domains themselves.
+    let symfony = input.framework.is_some_and(|f| f.eq_ignore_ascii_case("symfony"));
+    if has_env && (laravel || symfony) {
+        let env = std::fs::read_to_string(input.dir.join(".env")).unwrap_or_default();
+        framework_domain_checks(input, &env, laravel, &mut add).await;
+    }
+    // Every language and framework: settings from where the project lived before (WSL, a
+    // server, Valet), dependencies built on another system, and apps with several domains.
+    if has_env {
+        let env = std::fs::read_to_string(input.dir.join(".env")).unwrap_or_default();
+        env_domain_checks(input, &env, &mut add);
+    }
+    other_system_checks(input, &mut add);
+    keep_host_check(input, &mut add);
 
     // The domain: the hosts file and the web server's config follow the projects.
     if !input.hosts_ok {
@@ -281,6 +312,9 @@ pub async fn check(input: &Input<'_>) -> Vec<Issue> {
         add("git-identity", Severity::Info, "Git doesn't know who you are".into(), "Commits will fail until Git has a name and email: set them in the Git tab (for this repository only, or globally).".into(), None);
     }
 
+    // A framework's own check and the general one can find the same thing: keep the first.
+    let mut seen = std::collections::HashSet::new();
+    issues.retain(|i| seen.insert(i.id.clone()));
     issues.sort_by_key(|i| i.severity);
     issues
 }
@@ -434,6 +468,488 @@ fn laravel_checks(dir: &Path, package_manager: &str, has_env: bool, add: &mut im
     if dir.join("storage").join("app").join("public").is_dir() && std::fs::symlink_metadata(public.join("storage")).is_err() {
         add("storage-link", Severity::Warning, "public/storage isn't linked".into(), "Files saved to the public disk (uploads, avatars) return 404 until public/storage points at storage/app/public.".into(), run("Create the link", "php artisan storage:link"));
     }
+}
+
+/// What breaks a Laravel or Symfony app that answers on several domains once it moves here
+/// (from WSL, Valet or a server): a Laravel config cache made elsewhere, and routes on
+/// domains LampRabit doesn't serve, read from the framework's own route list.
+async fn framework_domain_checks(input: &Input<'_>, env: &str, laravel: bool, add: &mut impl FnMut(&str, Severity, String, String, Option<Fix>)) {
+    let domain = input.domain;
+    let run = |label: &str, command: &str| Some(Fix { label: label.into(), preview: format!("Runs {command} in the project (its output shows under Commands)."), action: FixAction::RunCommand { label: command.into(), command: command.into() } });
+
+    // `php artisan config:cache` freezes .env and config/ into one file, paths included.
+    // (Symfony's cache keeps relative paths and rebuilds itself in dev.)
+    let cached = input.dir.join("bootstrap").join("cache").join("config.php");
+    if let Some(text) = laravel.then(|| std::fs::read_to_string(&cached).ok()).flatten() {
+        let norm = |s: &str| s.replace("\\\\", "/").replace('\\', "/").to_ascii_lowercase();
+        let here = norm(&input.dir.to_string_lossy());
+        if norm(&text).contains(&here) {
+            add(
+                "config-cached",
+                Severity::Warning,
+                "Laravel's config is cached".into(),
+                "bootstrap/cache/config.php is read instead of .env and config/, so changes to them (and LampRabit's fixes) do nothing until the cache is cleared.".into(),
+                run("Clear the caches", "php artisan optimize:clear"),
+            );
+        } else {
+            add(
+                "config-cached-elsewhere",
+                Severity::Error,
+                "Laravel's cached config comes from another computer".into(),
+                "bootstrap/cache/config.php was made where the project lived before (WSL, a server), with that computer's paths, database and domains, and Laravel reads it instead of .env.".into(),
+                run("Clear the caches", "php artisan optimize:clear"),
+            );
+        }
+        // Domains read from the routes would come from that cache too.
+        return;
+    }
+
+    let Some(routes) = route_domains(input).await else { return };
+    let served = |h: &str| h == domain || input.extra_domains.iter().any(|d| d == h);
+    let ours = |h: &str| h.ends_with(&format!(".{domain}"));
+    let mut missing: Vec<String> = Vec::new();
+    let mut wildcards: Vec<String> = Vec::new();
+    let mut foreign: Vec<String> = Vec::new();
+    for route in routes {
+        // {tenant}.project.test: the part after the parameters.
+        let fixed: Vec<&str> = route.split('.').skip_while(|l| l.contains('{')).collect();
+        let host = fixed.join(".");
+        if host.is_empty() || host == "localhost" || host.parse::<std::net::IpAddr>().is_ok() {
+            continue;
+        }
+        if host != route {
+            if host == domain || ours(&host) { wildcards.push(route) } else { foreign.push(host) }
+        } else if served(&host) {
+        } else if ours(&host) {
+            missing.push(host);
+        } else {
+            foreign.push(host);
+        }
+    }
+    for list in [&mut missing, &mut wildcards, &mut foreign] {
+        list.sort();
+        list.dedup();
+    }
+
+    if !missing.is_empty() {
+        let names = missing.join(", ");
+        let (title, it) = if missing.len() == 1 { (format!("{names} isn't served"), "it") } else { (format!("{} of the routes' domains aren't served", missing.len()), "they") };
+        add(
+            "route-domains",
+            Severity::Warning,
+            title,
+            format!("The project's routes answer on {names}, but LampRabit only serves {domain}{}: {it} won't resolve or open.", if input.extra_domains.is_empty() { String::new() } else { format!(" and {}", input.extra_domains.join(", ")) }),
+            Some(Fix {
+                label: if missing.len() == 1 { format!("Add {names}") } else { format!("Add {} domains", missing.len()) },
+                preview: format!("Serves {names} where {domain} goes (the project's files), with hosts entries and certificates, and restarts the web server."),
+                action: FixAction::AddDomains { hosts: missing.clone() },
+            }),
+        );
+    }
+    if !wildcards.is_empty() {
+        add(
+            "route-wildcards",
+            Severity::Info,
+            format!("Routes answer on {}", wildcards.join(", ")),
+            format!("The hosts file can't hold a wildcard, so each subdomain you use needs adding under Domains (like acme.{domain})."),
+            None,
+        );
+    }
+    // Domains of the place it lived before (admin.project.com): where .env names them, one
+    // swap makes them this project's; written in the code, only the code can change.
+    let mut hard_coded: Vec<String> = Vec::new();
+    let mut bases: Vec<(String, Vec<String>)> = Vec::new();
+    for host in foreign {
+        match env_base(env, &host) {
+            Some(base) => match bases.iter_mut().find(|(b, _)| *b == base) {
+                Some((_, hosts)) => hosts.push(host),
+                None => bases.push((base, vec![host])),
+            },
+            None => hard_coded.push(host),
+        }
+    }
+    for (base, hosts) in bases {
+        let keys = env_keys_with(env, &base);
+        let example = hosts.iter().find(|h| **h != base).map(|h| format!(" ({h} becomes {}{domain})", &h[..h.len() - base.len()])).unwrap_or_default();
+        add(
+            &format!("foreign-domain-{base}"),
+            Severity::Warning,
+            format!("The routes answer on {base}, not {domain}"),
+            format!("{} {} built from {base} in .env, which this computer doesn't serve. Here the project is {domain}{}.", hosts.join(", "), if hosts.len() == 1 { "is" } else { "are" }, if input.extra_domains.is_empty() { String::new() } else { " and its subdomains".into() }),
+            Some(Fix {
+                label: format!("Use {domain} in .env"),
+                preview: format!("Changes {base} to {domain} in .env's {}{example}. Then add the subdomains the routes use from here.", keys.join(", ")),
+                action: FixAction::ReplaceEnvDomain { from: base, to: domain.to_string() },
+            }),
+        );
+    }
+    if !hard_coded.is_empty() {
+        add(
+            "hard-coded-domains",
+            Severity::Warning,
+            format!("The routes answer on {}", hard_coded.join(", ")),
+            format!("{} {} written in the code or config/, and LampRabit serves this project at {domain} and its subdomains. Read the domain from .env (config('app.domain')), so it can be {domain} here and the real one in production.", hard_coded.join(", "), if hard_coded.len() == 1 { "is" } else { "are" }),
+            None,
+        );
+    }
+}
+
+/// A .env value, without quotes ("KEY=value", "KEY = \"value\"").
+fn env_value(env: &str, key: &str) -> Option<String> {
+    env.lines().find_map(|l| {
+        let (k, v) = l.trim().split_once('=')?;
+        (k.trim() == key).then(|| v.trim().trim_matches('"').trim_matches('\'').to_string())
+    })
+}
+
+/// The host a .env value names: `https://admin.shop.com:8000/x` and `.shop.com` give
+/// admin.shop.com and shop.com; e-mail addresses and plain words give nothing.
+fn env_host(value: &str) -> Option<String> {
+    let v = value.trim().trim_matches('"').trim_matches('\'');
+    let v = v.split_once("://").map_or(v, |(_, rest)| rest);
+    let host = v.split(['/', ':', ',', ' ']).next()?.trim_start_matches('.').to_ascii_lowercase();
+    let ok = host.contains('.') && !host.contains('@') && host.split('.').all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    ok.then_some(host)
+}
+
+/// The shortest domain in .env that `host` is, or is a subdomain of: shop.com for
+/// admin.shop.com when .env has APP_DOMAIN=shop.com.
+pub fn env_base(env: &str, host: &str) -> Option<String> {
+    env.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| l.split_once('=').and_then(|(_, v)| env_host(v)))
+        .filter(|v| host == v || host.ends_with(&format!(".{v}")))
+        .min_by_key(String::len)
+}
+
+/// The .env keys whose values name `domain` (as a host or its parent).
+pub fn env_keys_with(env: &str, domain: &str) -> Vec<String> {
+    env.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .filter(|(k, v)| !third_party_key(k) && replace_host(v, domain, "x").is_some())
+        .map(|(k, _)| k.trim().to_string())
+        .collect()
+}
+
+/// `value` with the host `from` (on its own or as the end of a longer host) swapped for `to`;
+/// None when it doesn't appear. myshop.com and shop.com.au aren't shop.com; an e-mail
+/// address keeps its domain.
+pub fn replace_host(value: &str, from: &str, to: &str) -> Option<String> {
+    let before_ok = |c: Option<char>| c.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '@' || c == '_'));
+    let after_ok = |c: Option<char>| c.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_'));
+    let lower = value.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut last = 0;
+    for (i, _) in lower.match_indices(from) {
+        if i < last || !before_ok(lower[..i].chars().last()) || !after_ok(lower[i + from.len()..].chars().next()) {
+            continue;
+        }
+        // www.project.com becomes project.test, which is served; www.project.test isn't.
+        let start = if lower[..i].ends_with("www.") && before_ok(lower[..i - 4].chars().last()) && i - 4 >= last { i - 4 } else { i };
+        out.push_str(&value[last..start]);
+        out.push_str(to);
+        last = i + from.len();
+    }
+    (last > 0).then(|| out + &value[last..])
+}
+
+/// The domains Laravel's routes answer on (`Route::domain`), from `php artisan route:list
+/// --json` so config() and .env are read as the app reads them. Kept while the routes,
+/// config, providers and .env stay the same: the Health panel checks every 15 seconds.
+async fn route_domains(input: &Input<'_>) -> Option<Vec<String>> {
+    // Laravel: artisan route:list; Symfony: bin/console debug:router.
+    let command: &[&str] = if input.dir.join("artisan").is_file() {
+        &["artisan", "route:list", "--json"]
+    } else if input.dir.join("bin").join("console").is_file() {
+        &["bin/console", "debug:router", "--format=json"]
+    } else {
+        return None;
+    };
+    if !input.dir.join("vendor").is_dir() {
+        return None;
+    }
+    let php = input.php?;
+    let exe = input.layout.bin("php", php).join(exe("php"));
+    let ini = input.layout.etc("php").join(php).join("php.ini");
+    if !exe.is_file() {
+        return None;
+    }
+    // The newest change among the files that decide the routes.
+    fn newest(path: &Path, depth: u8) -> Option<std::time::SystemTime> {
+        let meta = std::fs::metadata(path).ok()?;
+        let mut best = meta.modified().ok();
+        if meta.is_dir() && depth > 0 {
+            for entry in std::fs::read_dir(path).ok()?.flatten() {
+                best = best.max(newest(&entry.path(), depth - 1));
+            }
+        }
+        best
+    }
+    let stamp = ["routes", "config", "app/Providers", "app/Controller", "bootstrap", "src/Controller", ".env", ".env.local"].iter().filter_map(|p| newest(&input.dir.join(p), 3)).max();
+    let key = (input.dir.to_path_buf(), php.to_string(), stamp);
+    if let Some((k, domains)) = ROUTES.lock().ok()?.as_ref().and_then(|m| m.get(input.dir)).cloned()
+        && k == key {
+            return domains;
+        }
+    let mut cmd = tokio::process::Command::new(&exe);
+    if ini.exists() {
+        cmd.arg("-c").arg(&ini);
+    }
+    // Notices go to stderr, so they can't break the JSON.
+    cmd.args(["-d", "display_errors=stderr"]).args(command)
+        .current_dir(input.dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    procgroup::prepare(&mut cmd);
+    let domains = match tokio::time::timeout(Duration::from_secs(30), cmd.output()).await {
+        Ok(Ok(out)) => parse_route_domains(&String::from_utf8_lossy(&out.stdout)),
+        _ => None,
+    };
+    ROUTES.lock().ok()?.get_or_insert_with(Default::default).insert(input.dir.to_path_buf(), (key, domains.clone()));
+    domains
+}
+
+type RoutesKey = (std::path::PathBuf, String, Option<std::time::SystemTime>);
+type RoutesCache = std::collections::HashMap<std::path::PathBuf, (RoutesKey, Option<Vec<String>>)>;
+static ROUTES: std::sync::Mutex<Option<RoutesCache>> = std::sync::Mutex::new(None);
+
+/// Each route's domain from the framework's JSON route list, lower-cased, without a port,
+/// once each: Laravel's array of routes with `domain`, Symfony's map of routes with `host`
+/// ("ANY" for none). Anything printed before the JSON is skipped.
+pub fn parse_route_domains(stdout: &str) -> Option<Vec<String>> {
+    let start = stdout.find(['[', '{'])?;
+    let json: Value = serde_json::from_str(stdout[start..].trim()).ok()?;
+    let routes: Vec<&Value> = match &json {
+        Value::Array(list) => list.iter().collect(),
+        Value::Object(map) => map.values().collect(),
+        _ => return None,
+    };
+    let mut out: Vec<String> = routes
+        .into_iter()
+        .filter_map(|r| r["domain"].as_str().or_else(|| r["host"].as_str()))
+        .filter(|d| !d.eq_ignore_ascii_case("ANY"))
+        .map(|d| d.trim().to_ascii_lowercase())
+        .map(|d| d.split_once("://").map_or(d.clone(), |(_, h)| h.to_string()))
+        .map(|d| d.split(['/', ':']).next().unwrap_or_default().to_string())
+        .filter(|d| !d.is_empty())
+        .collect();
+    out.sort();
+    out.dedup();
+    Some(out)
+}
+
+/// .env keys that set a cookie's domain, in the frameworks that read them.
+const COOKIE_KEYS: &[&str] = &["SESSION_DOMAIN", "SESSION_COOKIE_DOMAIN", "COOKIE_DOMAIN", "CSRF_COOKIE_DOMAIN", "AUTH_COOKIE_DOMAIN"];
+
+/// .env keys that name the app's own address, whatever the framework: Laravel, Symfony
+/// (DEFAULT_URI), Django (ALLOWED_HOSTS…), Next.js and Auth.js, Vite, Rails and Express apps.
+const OWN_KEYS: &[&str] = &[
+    "APP_URL", "APP_DOMAIN", "APP_HOST", "BASE_URL", "SITE_URL", "PUBLIC_URL", "DEFAULT_URI", "SERVER_NAME", "NEXTAUTH_URL", "AUTH_URL",
+    "NEXT_PUBLIC_APP_URL", "NEXT_PUBLIC_SITE_URL", "VITE_APP_URL", "ALLOWED_HOSTS", "DJANGO_ALLOWED_HOSTS", "CSRF_TRUSTED_ORIGINS", "SANCTUM_STATEFUL_DOMAINS",
+];
+
+/// Keys that name another company's service (MAILGUN_DOMAIN, AUTH0_DOMAIN, AWS_…): their
+/// domains are real ones, never the project's, and are left alone.
+pub fn third_party_key(key: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "MAIL", "AUTH0", "SHOPIFY", "COGNITO", "OKTA", "SENTRY", "AWS", "S3_", "CDN", "CLOUDFRONT", "FIREBASE", "ALGOLIA", "PUSHER", "STRIPE", "TWILIO", "SES_",
+        "POSTMARK", "SENDGRID", "SPACES", "BUNNY", "IMGIX", "AZURE", "GOOGLE", "KEYCLOAK", "CLERK", "SUPABASE", "PAYPAL", "DSN", "SMTP", "REDIS", "DB_", "DATABASE",
+    ];
+    let key = key.trim().to_ascii_uppercase();
+    NAMES.iter().any(|n| key.contains(n))
+}
+
+/// Settings brought from where the project lived before, in any framework's .env: a cookie
+/// domain browsers refuse here, and the app's own address on another domain.
+fn env_domain_checks(input: &Input<'_>, env: &str, add: &mut impl FnMut(&str, Severity, String, String, Option<Fix>)) {
+    let domain = input.domain;
+    let ours = |h: &str| h == domain || h.ends_with(&format!(".{domain}"));
+
+    // A cookie for .project.com is refused on project.test: no login, no CSRF check passes.
+    for key in COOKIE_KEYS {
+        let Some(have) = env_value(env, key).filter(|v| !v.is_empty() && v != "null" && v != "None") else { continue };
+        let host = have.trim_start_matches('.').to_ascii_lowercase();
+        if domain == host || domain.ends_with(&format!(".{host}")) || host == "localhost" {
+            continue;
+        }
+        // Keep a leading dot: it shares the cookie with every subdomain, as it did there.
+        let want = if have.starts_with('.') { format!(".{domain}") } else { domain.to_string() };
+        add(
+            &format!("cookie-domain-{}", key.to_ascii_lowercase()),
+            Severity::Error,
+            format!("{key} doesn't match the site"),
+            format!("{key} is {have}, so browsers refuse the cookie on {domain}: logins don't stick and forms fail their CSRF check (Laravel shows \"419 Page Expired\", Django a 403)."),
+            Some(Fix { label: format!("Set {key} to {want}"), preview: format!("Changes {key} in .env to {want}."), action: FixAction::SetEnv { key: key.to_string(), value: want } }),
+        );
+    }
+
+    // The app's own address: APP_URL=https://project.com, ADMIN_DOMAIN=admin.project.com…
+    // Cookie keys have their own issue above; the swap below changes them too.
+    let own_key = |k: &str| OWN_KEYS.contains(&k) || (k.ends_with("_DOMAIN") && !COOKIE_KEYS.contains(&k) && !third_party_key(k));
+    let mut hosts: Vec<(String, String)> = Vec::new();
+    for line in env.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let key = key.trim().trim_start_matches("export ").trim();
+        if !own_key(key) {
+            continue;
+        }
+        for item in value.trim().trim_matches('"').trim_matches('\'').split([',', ' ']) {
+            let Some(host) = env_host(item) else { continue };
+            let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+            let local = host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok();
+            if !local && !ours(&host) {
+                hosts.push((host, key.to_string()));
+            }
+        }
+    }
+    // One base per family: admin.project.com and staff.project.com are project.com's.
+    hosts.sort_by_key(|(h, _)| h.split('.').count());
+    let mut bases: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+    for (host, key) in hosts {
+        let found = bases.iter().position(|(b, _, _)| host == *b || host.ends_with(&format!(".{b}")));
+        let index = found.or_else(|| {
+            // Two subdomains without their parent in .env: their shared parent, if it's a real one.
+            let i = bases.iter().position(|(b, _, _)| common_parent(b, &host).is_some())?;
+            bases[i].0 = common_parent(&bases[i].0, &host)?;
+            Some(i)
+        });
+        let i = index.unwrap_or_else(|| {
+            bases.push((host.clone(), Vec::new(), Vec::new()));
+            bases.len() - 1
+        });
+        if !bases[i].1.contains(&host) {
+            bases[i].1.push(host);
+        }
+        if !bases[i].2.contains(&key) {
+            bases[i].2.push(key);
+        }
+    }
+    for (base, names, keys) in bases {
+        let changed = env_keys_with(env, &base);
+        add(
+            &format!("foreign-domain-{base}"),
+            Severity::Warning,
+            format!("The .env points the app at {base}, not {domain}"),
+            format!(
+                "{} {} {}, from where the project ran before. Here it's {domain}: links, redirects, cookies and allowed hosts built from {} point somewhere this computer doesn't serve.",
+                keys.join(", "),
+                if keys.len() == 1 { "names" } else { "name" },
+                names.join(", "),
+                if keys.len() == 1 { "it" } else { "them" }
+            ),
+            Some(Fix {
+                label: format!("Use {domain} in .env"),
+                preview: format!("Changes {base} to {domain} in .env's {} (subdomains keep their names: admin.{base} becomes admin.{domain}). Add the subdomains under Domains afterwards.", changed.join(", ")),
+                action: FixAction::ReplaceEnvDomain { from: base, to: domain.to_string() },
+            }),
+        );
+    }
+}
+
+/// The parent two hosts share, when it's a real domain (project.com for admin.project.com
+/// and staff.project.com; not co.uk or com).
+fn common_parent(a: &str, b: &str) -> Option<String> {
+    let (a, b): (Vec<&str>, Vec<&str>) = (a.split('.').rev().collect(), b.split('.').rev().collect());
+    let shared: Vec<&str> = a.iter().zip(&b).take_while(|(x, y)| x == y).map(|(x, _)| *x).collect();
+    let generic = ["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne"];
+    if shared.len() < 2 || (shared.len() == 2 && generic.contains(&shared[1])) {
+        return None;
+    }
+    Some(shared.into_iter().rev().collect::<Vec<_>>().join("."))
+}
+
+/// This computer's name for its system in package names (esbuild's, Rollup's…).
+const fn node_platform() -> &'static str {
+    if cfg!(windows) {
+        "win32"
+    } else if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    }
+}
+
+/// Dependencies built for another system, as happens when a project moves from WSL (or a
+/// Mac) to Windows: node_modules with only Linux builds of esbuild, Rollup, SWC, Tailwind's
+/// oxide…, and a Python .venv with Linux's bin/ instead of Windows' Scripts\.
+fn other_system_checks(input: &Input<'_>, add: &mut impl FnMut(&str, Severity, String, String, Option<Fix>)) {
+    let dir = input.dir;
+    let names = |folder: &Path| -> Vec<String> { std::fs::read_dir(folder).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default() };
+    let modules = dir.join("node_modules");
+    if modules.is_dir() {
+        let mut found: Vec<String> = Vec::new();
+        for scope in ["@esbuild", "@rollup", "@next", "@tailwindcss", "@parcel", "@swc", "@img", "@biomejs", "@oxc-parser", "@rolldown"] {
+            found.extend(names(&modules.join(scope)).into_iter().map(|n| format!("{scope}/{n}")));
+        }
+        found.extend(names(&modules).into_iter().filter(|n| n.starts_with("lightningcss-")));
+        let system = |name: &str| ["win32", "linux", "darwin"].into_iter().find(|p| name.rsplit('/').next().unwrap_or(name).split('-').any(|part| part == *p));
+        let builds: Vec<&String> = found.iter().filter(|n| system(n).is_some()).collect();
+        if !builds.is_empty() && !builds.iter().any(|n| system(n) == Some(node_platform())) {
+            let other = system(builds[0]).unwrap_or_default();
+            let other = match other {
+                "win32" => "Windows",
+                "darwin" => "macOS",
+                _ => "Linux (WSL?)",
+            };
+            let command = install_command("npm", input.package_manager);
+            add(
+                "deps-other-system-node",
+                Severity::Error,
+                "node_modules was installed on another system".into(),
+                format!("It has {} built for {other} and nothing for this computer, so Vite, esbuild and the other native tools fail (\"installed esbuild for another platform\", \"Cannot find module @rollup/rollup-…\")."
+                    , builds[0]),
+                Some(Fix { label: format!("Reinstall with {command}"), preview: format!("Deletes node_modules, then runs {command} (its output shows under Commands)."), action: FixAction::ReinstallDeps { folder: "node_modules".into(), command } }),
+            );
+        }
+    }
+    for venv in [".venv", "venv"] {
+        let path = dir.join(venv);
+        let (mine, theirs) = if cfg!(windows) { (path.join("Scripts").join("python.exe"), path.join("bin")) } else { (path.join("bin").join("python"), path.join("Scripts")) };
+        if !path.is_dir() || mine.exists() || !theirs.is_dir() {
+            continue;
+        }
+        let python = if cfg!(windows) { format!(r"{venv}\Scripts\python.exe") } else { format!("{venv}/bin/python") };
+        let make = if cfg!(windows) { format!("python -m venv {venv}") } else { format!("python3 -m venv {venv}") };
+        let command = if dir.join("uv.lock").is_file() {
+            "uv sync".to_string()
+        } else if dir.join("poetry.lock").is_file() {
+            "poetry install".to_string()
+        } else if dir.join("requirements.txt").is_file() {
+            format!("{make} && {python} -m pip install -r requirements.txt")
+        } else {
+            make
+        };
+        add(
+            &format!("deps-other-system-{venv}"),
+            Severity::Error,
+            format!("{venv} was made on another system"),
+            format!("It has {} but no {}, so its Python can't run here. A virtual environment only works on the system that made it (usually WSL, for a Windows project).", if cfg!(windows) { "Linux's bin/" } else { r"Windows' Scripts\" }, if cfg!(windows) { r"Scripts\python.exe" } else { "bin/python" }),
+            Some(Fix { label: format!("Recreate {venv}"), preview: format!("Deletes {venv}, then runs {command} (its output shows under Commands)."), action: FixAction::ReinstallDeps { folder: venv.into(), command } }),
+        );
+    }
+}
+
+/// An app that answers on several domains but is only ever sent its own address
+/// (127.0.0.1:3000) can't tell them apart: the admin domain shows the public site.
+fn keep_host_check(input: &Input<'_>, add: &mut impl FnMut(&str, Severity, String, String, Option<Fix>)) {
+    if !input.proxied || input.keep_host || input.extra_to_main.is_empty() {
+        return;
+    }
+    let all = format!("{} and {}", input.domain, input.extra_to_main.join(", "));
+    add(
+        "keep-host",
+        Severity::Info,
+        "The app can't tell its domains apart".into(),
+        format!("{all} go to the same app, which is sent its own address (127.0.0.1) for each, not the domain. If it answers differently per domain (an admin area, tenants, subdomain routing), pass the domain to it."),
+        Some(Fix {
+            label: "Pass the domain to the app".into(),
+            preview: format!("The web server sends {all} to the app as the Host header, and restarts. Vite needs these domains in server.allowedHosts, Django in ALLOWED_HOSTS, Rails in config.hosts."),
+            action: FixAction::SetKeepHost { keep: true },
+        }),
+    );
 }
 
 fn install_command(manager: &str, package_manager: &str) -> String {
@@ -660,6 +1176,135 @@ mod tests {
         std::fs::write(dir.join("public/hot"), "http://localhost:5173").unwrap();
         std::fs::create_dir_all(dir.join("public/storage")).unwrap();
         assert!(ids(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn site_input<'a>(dir: &'a Path, layout: &'a Layout) -> Input<'a> {
+        Input {
+            name: "shop",
+            dir,
+            layout,
+            language: "php",
+            framework: None,
+            url: "https://shop.test/",
+            domain: "shop.test",
+            extra_domains: Vec::new(),
+            extra_to_main: Vec::new(),
+            proxied: false,
+            keep_host: true,
+            ssl: true,
+            php: None,
+            php_installed: Vec::new(),
+            php_requirement: None,
+            dependencies: Vec::new(),
+            package_manager: "npm",
+            database: None,
+            server: ("apache", "Apache", true, true),
+            hosts_ok: true,
+            needs_apply: false,
+            ca_trusted: Some(true),
+            git_identity: None,
+            node: None,
+            runtime: None,
+            app: None,
+        }
+    }
+
+    fn collect(run: impl FnOnce(&mut dyn FnMut(&str, Severity, String, String, Option<Fix>))) -> Vec<(String, Option<FixAction>, String)> {
+        let mut out = Vec::new();
+        run(&mut |id: &str, _, _, _, fix: Option<Fix>| out.push((id.to_string(), fix.as_ref().map(|f| f.action.clone()), fix.map(|f| f.preview).unwrap_or_default())));
+        out
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lamprabit-doctor-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    const MOVED_ENV: &str = "APP_URL=https://www.project.com\nADMIN_DOMAIN=admin.project.com\nSTAFF_DOMAIN=staff.project.com\nSESSION_DOMAIN=.project.com\nMAILGUN_DOMAIN=mg.project.com\nMAIL_FROM_ADDRESS=\"hello@project.com\"\nOTHER=https://myproject.com\n";
+
+    #[test]
+    fn env_from_another_place_is_found_in_any_framework() {
+        let dir = temp("env");
+        let layout = Layout::new(&dir);
+        let input = site_input(&dir, &layout);
+        let found = collect(|mut add| env_domain_checks(&input, MOVED_ENV, &mut add));
+        let ids: Vec<&str> = found.iter().map(|(id, _, _)| id.as_str()).collect();
+        assert_eq!(ids, ["cookie-domain-session_domain", "foreign-domain-project.com"]);
+        assert!(matches!(&found[0].1, Some(FixAction::SetEnv { key, value }) if key == "SESSION_DOMAIN" && value == ".shop.test"));
+        assert!(matches!(&found[1].1, Some(FixAction::ReplaceEnvDomain { from, to }) if from == "project.com" && to == "shop.test"));
+        // Mailgun's sending domain and the e-mail address are real ones and stay.
+        assert!(!found[1].2.contains("MAILGUN_DOMAIN") && found[1].2.contains("ADMIN_DOMAIN"));
+        // A local address, or the project's own domains, are fine.
+        let fine = collect(|mut add| env_domain_checks(&input, "APP_URL=http://localhost:8000\nADMIN_DOMAIN=admin.shop.test\nSESSION_DOMAIN=null\n", &mut add));
+        assert!(fine.is_empty(), "{fine:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn env_domain_swap_keeps_real_domains() {
+        let dir = temp("swap");
+        std::fs::write(dir.join(".env"), MOVED_ENV.replace('\n', "\r\n")).unwrap();
+        let keys = crate::manage::replace_env_domain(&dir, "project.com", "shop.test").unwrap();
+        assert_eq!(keys, ["APP_URL", "ADMIN_DOMAIN", "STAFF_DOMAIN", "SESSION_DOMAIN"]);
+        let env = std::fs::read_to_string(dir.join(".env")).unwrap();
+        assert!(env.contains("APP_URL=https://shop.test\r\n"), "{env}");
+        assert!(env.contains("ADMIN_DOMAIN=admin.shop.test\r\n") && env.contains("SESSION_DOMAIN=.shop.test\r\n"));
+        assert!(env.contains("MAILGUN_DOMAIN=mg.project.com") && env.contains("hello@project.com") && env.contains("myproject.com"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn subdomains_share_their_parent() {
+        assert_eq!(common_parent("admin.project.com", "staff.project.com").as_deref(), Some("project.com"));
+        assert_eq!(common_parent("a.one.co.uk", "b.two.co.uk"), None);
+        assert_eq!(common_parent("admin.shop.co.uk", "staff.shop.co.uk").as_deref(), Some("shop.co.uk"));
+        assert_eq!(replace_host("https://admin.project.com/x", "project.com", "shop.test").as_deref(), Some("https://admin.shop.test/x"));
+        assert_eq!(replace_host("project.com.au", "project.com", "shop.test"), None);
+    }
+
+    #[test]
+    fn reads_route_domains_from_laravel_and_symfony() {
+        let laravel = "Deprecated: something\n[{\"domain\":\"admin.shop.test\",\"uri\":\"/\"},{\"domain\":null},{\"domain\":\"{tenant}.shop.test:8000\"},{\"domain\":\"admin.shop.test\"}]";
+        assert_eq!(parse_route_domains(laravel).unwrap(), ["admin.shop.test", "{tenant}.shop.test"]);
+        let symfony = "{\"home\":{\"path\":\"/\",\"host\":\"ANY\"},\"admin\":{\"path\":\"/\",\"host\":\"admin.project.com\"}}";
+        assert_eq!(parse_route_domains(symfony).unwrap(), ["admin.project.com"]);
+        assert_eq!(parse_route_domains("Could not open input file: artisan"), None);
+    }
+
+    #[test]
+    fn finds_dependencies_built_on_another_system() {
+        let dir = temp("deps");
+        let layout = Layout::new(&dir);
+        let other = if node_platform() == "linux" { "darwin" } else { "linux" };
+        std::fs::create_dir_all(dir.join("node_modules/@esbuild").join(format!("{other}-x64"))).unwrap();
+        std::fs::create_dir_all(dir.join(".venv").join(if cfg!(windows) { "bin" } else { "Scripts" })).unwrap();
+        let input = site_input(&dir, &layout);
+        let found = collect(|mut add| other_system_checks(&input, &mut add));
+        let ids: Vec<&str> = found.iter().map(|(id, _, _)| id.as_str()).collect();
+        assert_eq!(ids, ["deps-other-system-node", "deps-other-system-.venv"]);
+        assert!(matches!(&found[0].1, Some(FixAction::ReinstallDeps { folder, command }) if folder == "node_modules" && command == "npm install"));
+        // With a build for this computer too (an install that covered both), nothing.
+        std::fs::create_dir_all(dir.join("node_modules/@esbuild").join(format!("{}-x64", node_platform()))).unwrap();
+        std::fs::remove_dir_all(dir.join(".venv")).unwrap();
+        assert!(collect(|mut add| other_system_checks(&input, &mut add)).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_app_with_several_domains_is_offered_the_host() {
+        let dir = temp("host");
+        let layout = Layout::new(&dir);
+        let mut input = site_input(&dir, &layout);
+        input.proxied = true;
+        input.keep_host = false;
+        input.extra_to_main = vec!["admin.shop.test".into()];
+        let found = collect(|mut add| keep_host_check(&input, &mut add));
+        assert!(matches!(found.as_slice(), [(id, Some(FixAction::SetKeepHost { keep: true }), _)] if id == "keep-host"));
+        input.keep_host = true;
+        assert!(collect(|mut add| keep_host_check(&input, &mut add)).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

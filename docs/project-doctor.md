@@ -10,6 +10,9 @@ Checks cover:
 - `.env` presence when `.env.example` exists, and Laravel's `APP_URL`.
 - Database runtime, server state and project database availability.
 - Local certificate trust and Git author identity.
+- A project moved from somewhere else (WSL, a server, Valet), in any language: a cookie or session domain in `.env` (`SESSION_DOMAIN`, `SESSION_COOKIE_DOMAIN`, `COOKIE_DOMAIN`…) that browsers refuse on the project's `.test` domain, and `.env` addresses still on the old domain (`APP_URL`, `ALLOWED_HOSTS`, `NEXTAUTH_URL`, `ADMIN_DOMAIN`…), swapped for the project's domain in one fix (other companies' domains, like `MAILGUN_DOMAIN`, stay).
+- Dependencies built on another system: `node_modules` with only Linux (or macOS) builds of esbuild, Rollup, SWC or Tailwind, and a Python `.venv` made in WSL. The fix deletes the folder and reinstalls.
+- Apps with several domains: route domains Laravel (`route:list`) and Symfony (`debug:router`) answer on that LampRabit doesn't serve (added in one fix), `{tenant}` wildcards, a Laravel config cache made on another computer, and dev-server apps that are sent `127.0.0.1` instead of the domain (Domains → **Pass the domain to the app**).
 
 Available fixes use LampRabit's project and service actions: select a compatible PHP version, install or enable an extension, install dependencies, copy the example environment file, start a service, create or switch a database, correct `APP_URL`, apply site configuration, or trust the local certificate authority. LampRabit reruns the checks after a fix.
 

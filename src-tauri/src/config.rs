@@ -169,6 +169,11 @@ pub struct SiteSettings {
     /// More domains for the project (subdomains of its own), each pointing at its files,
     /// a port or a process.
     pub domains: Vec<ExtraDomain>,
+    /// Whether the app behind a proxied domain is sent the domain asked for (Host:
+    /// admin.shop.test) or its own address (127.0.0.1:3000). None: PHP and Tomcat get the
+    /// domain, dev servers their address (Vite refuses hosts it doesn't know). An app that
+    /// answers on several domains needs the domain to tell them apart.
+    pub keep_host: Option<bool>,
     /// Long-running commands next to the app: a queue worker, a scheduler, Vite.
     pub processes: Vec<ProjectProcess>,
     /// php.ini settings for this site only (memory_limit, upload_max_filesize…), written

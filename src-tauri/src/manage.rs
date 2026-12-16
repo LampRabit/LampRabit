@@ -441,8 +441,47 @@ pub fn set_env_value(dir: &Path, key: &str, value: &str) -> Result<()> {
     if value.contains(['\n', '\r']) {
         return Err(Error::msg("A .env value has to fit on one line."));
     }
+    set_env_any(dir, key, value)
+}
+
+/// Sets any .env key: for values LampRabit worked out itself (the doctor's fixes).
+pub fn set_env_any(dir: &Path, key: &str, value: &str) -> Result<()> {
+    if value.contains(['\n', '\r']) {
+        return Err(Error::msg("A .env value has to fit on one line."));
+    }
     let file = [".env.local", ".env"].iter().map(|f| dir.join(f)).find(|p| p.is_file()).ok_or_else(|| Error::msg("The project has no .env file to change."))?;
     crate::projects::set_env(&file, &[(key.to_string(), value.to_string())])
+}
+
+/// Swaps the domain `from` for `to` in .env's values (APP_URL=https://shop.com and
+/// ADMIN_DOMAIN=admin.shop.com become shop.test and admin.shop.test); returns the keys
+/// changed. Comments, e-mail addresses and the rest of the file stay as they are.
+pub fn replace_env_domain(dir: &Path, from: &str, to: &str) -> Result<Vec<String>> {
+    let file = dir.join(".env");
+    let text = std::fs::read_to_string(&file).map_err(|_| Error::msg("The project has no .env file to change."))?;
+    let mut keys = Vec::new();
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let changed = (!line.trim_start().starts_with('#'))
+            .then(|| line.split_once('='))
+            .flatten()
+            .filter(|(k, _)| !crate::doctor::third_party_key(k))
+            .and_then(|(k, v)| crate::doctor::replace_host(v, from, to).map(|v| (k, v)));
+        match changed {
+            Some((k, v)) => {
+                keys.push(k.trim().to_string());
+                out.push_str(k);
+                out.push('=');
+                out.push_str(&v);
+            }
+            None => out.push_str(line),
+        }
+    }
+    if keys.is_empty() {
+        return Err(Error::msg(format!(".env doesn't mention {from} any more.")));
+    }
+    std::fs::write(&file, out)?;
+    Ok(keys)
 }
 
 /// Why a folder name can't be a project's new name, or Ok.

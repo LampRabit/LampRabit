@@ -276,8 +276,12 @@ pub struct ServiceInfo {
     pub installed: bool,
     /// Unix time in milliseconds when the service came up.
     pub started_at: Option<u64>,
-    pub config_path: PathBuf,
-    pub log_path: PathBuf,
+    /// What its menu can open, from its manifest: config files, data folder, log. Empty when
+    /// the copy in use (one installed outside LampRabit) names none of its own.
+    pub files: Vec<ServiceFile>,
+    /// The copy in use was installed outside LampRabit (the Ollama app): LampRabit doesn't
+    /// manage its settings or capture its output.
+    pub system_install: bool,
     /// Result of the latest health probe while running.
     pub health: Option<Health>,
     /// Why the last start failed or the service stopped unexpectedly.
@@ -288,6 +292,17 @@ pub struct ServiceInfo {
     pub heavy: bool,
     /// How apps connect: a URL and .env lines (from its manifest).
     pub connection: Option<manifest::ConnectionInfo>,
+}
+
+/// A file or folder a service's menu opens.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceFile {
+    /// "config", "folder" (a data folder, for services configured on the command line) or "log".
+    pub role: &'static str,
+    /// The manifest's label, or the file's name.
+    pub label: String,
+    pub path: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -336,6 +351,57 @@ pub fn external_program(kind: ServiceKind, settings: &Settings, layout: &Layout)
     let x = m.external.as_ref()?;
     let ctx = manifest::Ctx::any(m, settings, layout);
     ctx.args(&x.paths).ok()?.into_iter().map(PathBuf::from).find(|p| p.exists())
+}
+
+/// Whether the copy in use is the one installed outside LampRabit.
+pub fn uses_external(kind: ServiceKind, settings: &Settings, layout: &Layout) -> bool {
+    kind.version(settings).is_none() && external_program(kind, settings, layout).is_some()
+}
+
+/// The first of that copy's `config` or `log` paths that exists.
+fn external_file(kind: ServiceKind, settings: &Settings, layout: &Layout, pick: fn(&manifest::External) -> &[manifest::Arg]) -> Option<PathBuf> {
+    let m = kind.manifest();
+    let x = m.external.as_ref()?;
+    let ctx = manifest::Ctx::any(m, settings, layout);
+    ctx.args(pick(x)).ok()?.into_iter().map(PathBuf::from).find(|p| p.exists())
+}
+
+/// The config and log "Open" offers: the copy in use's own, LampRabit's otherwise.
+pub fn files_in_use(kind: ServiceKind, settings: &Settings, layout: &Layout) -> (Option<PathBuf>, Option<PathBuf>) {
+    if uses_external(kind, settings, layout) {
+        (external_file(kind, settings, layout, |x| &x.config), external_file(kind, settings, layout, |x| &x.log))
+    } else {
+        (Some(kind.config_path(settings, layout)), Some(kind.log_path(layout)))
+    }
+}
+
+/// Everything a service's menu can open, from its manifest alone: each of its `config_files`
+/// (or its single `config`) and its log; for a copy installed outside LampRabit, only that
+/// copy's own (`external.config`/`log`) that exist. LampRabit's own files may not exist yet
+/// (written on first start): they're still offered, and say so when opened.
+pub fn menu_files(kind: ServiceKind, settings: &Settings, layout: &Layout) -> Vec<ServiceFile> {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    // A path without an extension that isn't a file yet is a folder still to be made ({{data}}).
+    let role = |p: &Path| if p.is_dir() || (!p.is_file() && p.extension().is_none()) { "folder" } else { "config" };
+    let mut out = Vec::new();
+    let m = kind.manifest();
+    let external = uses_external(kind, settings, layout);
+    if !external && !m.config_files.is_empty() {
+        let ctx = manifest::Ctx::any(m, settings, layout);
+        for f in &m.config_files {
+            let Ok(path) = ctx.render(&f.path).map(PathBuf::from) else { continue };
+            out.push(ServiceFile { role: role(&path), label: f.label.clone().unwrap_or_else(|| name(&path)), path });
+        }
+    }
+    let (config, log) = files_in_use(kind, settings, layout);
+    if out.is_empty()
+        && let Some(path) = config {
+            out.push(ServiceFile { role: role(&path), label: name(&path), path });
+        }
+    if let Some(path) = log {
+        out.push(ServiceFile { role: "log", label: name(&path), path });
+    }
+    out
 }
 
 /// That copy's command line, used while LampRabit has none of its own.
@@ -809,8 +875,8 @@ impl Supervisor {
                     version: kind.version(settings),
                     installed,
                     started_at: handle.and_then(|h| h.started_at),
-                    config_path: kind.config_path(settings, layout),
-                    log_path: kind.log_path(layout),
+                    files: menu_files(kind, settings, layout),
+                    system_install: kind.manifest().external.is_some() && uses_external(kind, settings, layout),
                     health: handle.filter(|h| h.state == ServiceState::Running).and_then(|_| health.get(&kind).cloned()),
                     problem: problems.get(&kind).cloned(),
                     heavy: kind.heavy(),
@@ -911,9 +977,10 @@ impl Supervisor {
     }
 
     async fn start_service(&self, app: &AppHandle, kind: ServiceKind, settings: &Settings, layout: &Layout) -> Result<()> {
-        // The Ollama app already serving is what's wanted; there's nothing to start.
-        if kind == ServiceKind::Ollama && !self.is_running(kind).await && answers(kind.port(settings)) {
-            logs::system(app, Level::Info, "Ollama is already running (the Ollama app); LampRabit uses it as is");
+        // A copy installed outside LampRabit already serving (the Ollama app) is what's
+        // wanted; there's nothing to start.
+        if kind.manifest().external.is_some() && uses_external(kind, settings, layout) && !self.is_running(kind).await && answers(kind.port(settings)) {
+            logs::system(app, Level::Info, format!("{} is already running (installed outside LampRabit); LampRabit uses it as is", kind.label()));
             return Ok(());
         }
         {
@@ -1458,5 +1525,43 @@ health: { http: { path: /health } }
         for kind in ServiceKind::all().into_iter().filter(|k| k.slow()) {
             assert!(matches!(kind.manifest().check_kind(), Check::Http(..)) || kind == ServiceKind::Rabbitmq, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_copy_installed_elsewhere_offers_only_its_own_files() {
+        let settings = Settings::default();
+        let layout = Layout::new(std::env::temp_dir().join("lr-external-files"));
+        let kind = ServiceKind::Ollama;
+        let files = menu_files(kind, &settings, &layout);
+        if uses_external(kind, &settings, &layout) {
+            // Never LampRabit's own folder or log: only the Ollama app's, when they exist.
+            assert!(files.iter().all(|f| !f.path.starts_with(layout.root()) && f.path.exists()), "{files:?}");
+        } else {
+            assert_eq!(files.iter().map(|f| f.role).collect::<Vec<_>>(), ["folder", "log"]);
+        }
+        // Its paths render on every platform (no placeholder this platform lacks).
+        let m = kind.manifest();
+        let x = m.external.as_ref().unwrap();
+        let ctx = manifest::Ctx::any(m, &settings, &layout);
+        assert!(!ctx.args(&x.config).unwrap().is_empty());
+        ctx.args(&x.log).unwrap();
+    }
+
+    #[test]
+    fn every_service_menu_comes_from_its_manifest() {
+        let settings = Settings::default();
+        let layout = Layout::new(std::env::temp_dir().join("lr-menu-files"));
+        for kind in ServiceKind::all().into_iter().filter(|k| k.manifest().external.is_none()) {
+            let files = menu_files(kind, &settings, &layout);
+            let m = kind.manifest();
+            // Its config files as the manifest lists them (or its one config), then its log.
+            let configs = files.iter().filter(|f| f.role != "log").count();
+            assert_eq!(configs, m.config_files.len().max(1), "{kind:?}");
+            assert_eq!(files.last().map(|f| f.role), Some("log"), "{kind:?}");
+        }
+        let postgres = menu_files(ServiceKind::Postgres, &settings, &layout);
+        assert!(postgres.iter().any(|f| f.label == "pg_hba.conf (who may connect)"));
+        let mailpit = menu_files(ServiceKind::Mailpit, &settings, &layout);
+        assert_eq!(mailpit[0].role, "folder");
     }
 }

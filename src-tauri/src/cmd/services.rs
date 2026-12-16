@@ -416,6 +416,11 @@ pub(crate) async fn service_config_files(state: State<'_, AppState>, kind: Servi
     let (settings, layout) = state.snapshot().await;
     let m = kind.manifest();
     let ctx = manifest::Ctx::any(m, &settings, &layout);
+    // A copy installed outside LampRabit reads none of LampRabit's files: only its own.
+    if services::uses_external(kind, &settings, &layout) {
+        let files = services::menu_files(kind, &settings, &layout);
+        return Ok(files.into_iter().filter(|f| f.role != "log").map(|f| ConfigFileInfo { label: f.label, exists: true, path: f.path }).collect());
+    }
     let mut out = Vec::new();
     for f in &m.config_files {
         let path = PathBuf::from(ctx.render(&f.path)?);
@@ -450,6 +455,11 @@ pub(crate) async fn all_config_files(state: State<'_, AppState>) -> Result<Vec<C
     let active = settings.versions.get("php").cloned();
     let mut php = runtimes::installed(&layout, Runtime::Php);
     php.sort_by_key(|v| Some(v) != active.as_ref());
+    // The file to edit first: php.ini itself is rewritten every time PHP starts.
+    if !php.is_empty()
+        && let Ok(custom) = configs::custom_php_ini(&layout) {
+            add("PHP, your settings (kept)", "php.custom.ini", custom);
+        }
     for v in &php {
         let etc = layout.etc("php").join(v);
         add(&format!("PHP {v}"), "php.ini", etc.join("php.ini"));

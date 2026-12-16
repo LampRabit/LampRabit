@@ -435,8 +435,14 @@ export interface ServiceInfo {
   version: string | null;
   installed: boolean;
   startedAt: number | null;
-  configPath: string;
-  logPath: string;
+  /** Null when there's nothing to open: a copy installed outside LampRabit that names no config. */
+  configPath: string | null;
+  /** The config is a folder (its data folder). */
+  configFolder: boolean;
+  /** Null when the copy in use logs somewhere LampRabit doesn't know (the system journal). */
+  logPath: string | null;
+  /** The copy in use was installed outside LampRabit (the Ollama app): its settings aren't LampRabit's. */
+  systemInstall: boolean;
   health: Health | null;
   problem: Problem | null;
   /** Running, but not started by LampRabit (the Ollama app): it can't be stopped here. */
@@ -542,6 +548,8 @@ export interface Site {
   /** Set for built-in tools rather than www/ folders. */
   tool: "adminer" | "phpmyadmin" | "phpredisadmin" | "mailpit" | null;
   proxy: string | null;
+  /** The app behind `proxy` is sent the domain asked for, not its own address. */
+  proxyKeepHost: boolean;
   /** How the project's process runs, once set up (or started once). */
   app: NodeApp | null;
   /** Has a package.json, so it has scripts and can run a dev server. */
@@ -988,7 +996,7 @@ export interface Settings {
   startServicesOnLaunch: boolean;
   editor: string;
   /** `worker`: FrankenPHP worker mode (the app stays in memory between requests). */
-  sites: Record<string, { ssl: boolean | null; php: string | null; server: Server | null; worker?: boolean; main?: DomainTarget | null; domains?: ExtraDomain[]; processes?: ProjectProcess[]; phpIni?: Record<string, string>; xdebug?: boolean }>;
+  sites: Record<string, { ssl: boolean | null; php: string | null; server: Server | null; worker?: boolean; main?: DomainTarget | null; domains?: ExtraDomain[]; keepHost?: boolean | null; processes?: ProjectProcess[]; phpIni?: Record<string, string>; xdebug?: boolean }>;
   profiles: StackProfile[];
   /** What `mysql`, new projects and the database tools use first. */
   defaultDatabase: Database;
@@ -1153,6 +1161,8 @@ export const api = {
   appLogs: (name: string) => invoke<string[]>("app_logs", { name }),
   appFreePort: () => invoke<number>("app_free_port"),
   setSiteDomains: (name: string, domains: ExtraDomain[]) => invoke<void>("set_site_domains", { name, domains }),
+  /** Send the app the domain asked for (true), its own address (false), or the default for its language (null). */
+  setSiteKeepHost: (name: string, keep: boolean | null) => invoke<void>("set_site_keep_host", { name, keep }),
   /** Where the main domain goes; null follows what's running. */
   setSiteMain: (name: string, target: DomainTarget | null) => invoke<void>("set_site_main", { name, target }),
   /** The project's folders ("public", "admin/public"), for folder pickers. */

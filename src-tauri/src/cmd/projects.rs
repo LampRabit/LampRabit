@@ -388,6 +388,11 @@ pub(crate) async fn project_doctor(state: State<'_, AppState>, name: String) -> 
         language: &language,
         framework: site.framework,
         url: &site.url,
+        domain: &site.domain,
+        extra_domains: own.map(|s| s.domains.iter().map(|d| d.host.clone()).collect()).unwrap_or_default(),
+        extra_to_main: own.map(|s| s.domains.iter().filter(|d| d.target == config::DomainTarget::Main).map(|d| d.host.clone()).collect()).unwrap_or_default(),
+        proxied: site.proxy.is_some(),
+        keep_host: site.proxy_keep_host,
         ssl: site.ssl,
         php: site.php.as_deref().or(settings.versions.php.as_deref()),
         php_installed: runtimes::installed(&layout, Runtime::Php),
@@ -444,7 +449,39 @@ pub(crate) async fn doctor_fix(app: AppHandle, state: State<'_, AppState>, name:
         }
         A::CreateDatabase => create_project_database(app, state, name).await?,
         A::SwitchDatabase { engine } => switch_project_database(state, name, engine).await?,
-        A::SetEnv { key, value } => set_project_env(state, name, key, value).await?,
+        // The doctor picked the key and value itself, so any key goes (SESSION_DOMAIN…);
+        // set_project_env keeps to the keys the Overview edits.
+        A::SetEnv { key, value } => {
+            let (_, layout) = state.snapshot().await;
+            manage::set_env_any(&project_dir(&layout, &name)?, &key, &value)?
+        }
+        A::ReplaceEnvDomain { from, to } => {
+            let (_, layout) = state.snapshot().await;
+            let keys = manage::replace_env_domain(&project_dir(&layout, &name)?, &from, &to)?;
+            return Ok(format!("{} now use {to}", keys.join(", ")));
+        }
+        A::SetKeepHost { keep } => set_site_keep_host(app, state, name, Some(keep)).await?,
+        A::ReinstallDeps { folder, command } => {
+            let (_, layout) = state.snapshot().await;
+            let path = project_dir(&layout, &name)?.join(&folder);
+            // node_modules can hold tens of thousands of files.
+            let removed = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&path)).await.map_err(|e| Error::msg(e.to_string()))?;
+            if let Err(e) = removed {
+                return Err(Error::msg(format!("Couldn't delete {folder}: {e}. Close editors and terminals using it (or delete it by hand), then try again.")));
+            }
+            run_project_command(app, state, name, command.clone(), command).await?;
+            return Ok(format!("Deleted {folder}; reinstalling"));
+        }
+        A::AddDomains { hosts } => {
+            let (settings, _) = state.snapshot().await;
+            let mut domains = settings.sites.get(&name).map(|s| s.domains.clone()).unwrap_or_default();
+            for host in hosts {
+                if !domains.iter().any(|d| d.host == host) {
+                    domains.push(config::ExtraDomain { host, target: config::DomainTarget::Main });
+                }
+            }
+            set_site_domains(app, state, name, domains).await?
+        }
         A::ApplySites => apply_sites(app, state).await?,
         A::TrustCa => {
             if let Some(note) = trust_ca(app, state).await? {

@@ -2255,6 +2255,7 @@ dependencies = [
  "rcgen",
  "regex",
  "reqwest 0.12.28",
+ "rustls-native-certs",
  "ruzstd",
  "serde",
  "serde_json",

@@ -757,6 +757,7 @@ pub fn run() {
             runtime_info,
             set_site_worker,
             set_site_domains,
+            set_site_keep_host,
             set_site_main,
             project_folders,
             set_site_processes,
