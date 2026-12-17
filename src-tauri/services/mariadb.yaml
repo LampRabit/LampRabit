@@ -124,3 +124,5 @@ backup:
     - program: "{{home}}/bin/mariadb{{exe}}"
       args: ["--defaults-extra-file={{etc}}/client.cnf", "{{database}}"]
       stdin: "{{file}}"
+# The setup guide's stacks that install it.
+recommended: [php, laravel, wordpress]

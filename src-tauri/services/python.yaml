@@ -36,3 +36,17 @@ vars:
 binary:
   - { value: python.exe, on: [windows] }
   - { value: bin/python3 }
+# python and pip; each project gets the installed Python its .python-version asks for.
+commands:
+  - name: python
+    program: [{ value: "{{home}}/python.exe", on: [windows] }, { value: "{{home}}/bin/python3" }]
+    projects: true
+  - name: python3
+    program: [{ value: "{{home}}/python.exe", on: [windows] }, { value: "{{home}}/bin/python3" }]
+    projects: true
+  - name: pip
+    program: [{ value: "{{home}}/python.exe", on: [windows] }, { value: "{{home}}/bin/python3" }]
+    args: [-m, pip]
+    projects: true
+# The setup guide's stacks that install it.
+recommended: [python]

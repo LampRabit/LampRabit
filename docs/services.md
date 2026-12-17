@@ -317,6 +317,25 @@ once:
       - { program: "{{home}}/venv/bin/python3", args: ["{{var.package}}/setup.py", load-servers, "{{tmp}}/servers.json"], cwd: "{{var.package}}" }
 ```
 
+Two more kinds of step come before and after `run`. `fetch` downloads a file the install needs and unpacks it into the install (phpRedisAdmin's Predis, at the version its `composer.json` asks for); `write` writes a small file afterwards (the autoloader that stands in for Composer's):
+
+```yaml
+install:
+  fetch:
+    - url: "https://github.com/predis/predis/archive/refs/tags/v{{json:composer.json:require.predis/predis|version}}.zip"
+      sha256: none                # or the file's SHA-256
+      archive: zip
+      root: autoload.php          # the folder holding this file is what's kept
+      to: "{{home}}/vendor/predis/predis"
+  write:
+    - path: "{{home}}/vendor/autoload.php"
+      content: |
+        <?php
+        require __DIR__ . '/predis/predis/autoload.php';
+```
+
+`{{json:<file>:<key>}}` reads a value from a JSON file in the install (`require.predis/predis`: dots go down a level), and `|version` keeps only the version number in it (`v2.4.1` and `^2.4.1` give `2.4.1`). `sha256: none` is for LampRabit's own manifests only, where the publisher gives no checksum (HTTPS covers the download); `to` and `write.path` must be inside the install. A `run` step with `elevated: true` runs with administrator rights on Windows, after the user approves it (an installer that writes to Program Files).
+
 A command may have `path` (folders put in front of PATH), `cwd` and `env` (variables for that command only: rustup's `RUSTUP_HOME` and `CARGO_HOME` inside the install). `install` may also have `expect`, paths that must exist once the steps ran (an installer can exit 0 without installing; `on` picks per platform), and `remove`, paths deleted once everything worked (the installer itself). A single-file download with install steps is saved as `source.save_as` (`pgadmin4-{version}-py3-none-any.whl`; give each platform's source its own when the names differ, `Miniforge3.exe` and `Miniforge3.sh`). `{{ports.<id>.<port>}}` is another service's port, and `if: installed.<id>` holds when that service is installed. A var case can be a `glob` instead of a `value`: the first existing path that matches (`{{home}}/venv/lib/python*/site-packages/pgadmin4`).
 
 LampRabit's own manifests may also use `external` (a copy installed by the software's own installer, used while LampRabit has none; `paths` may read `{{env.<VAR>}}`; `config` and `log` name that copy's own data folder or config file and its log, the first that exists, and are all its menu offers while it's the one in use) and `run.elevated` (Windows with administrator rights: LampRabit starts the service with these arguments and stands in for it, as PostgreSQL needs).
@@ -406,6 +425,72 @@ commands:
 |---|---|
 | `kind` | `service` (the default), `cli`, or `tool`. `tool` is LampRabit's own web tools served from their files (Adminer); manifests from a file can't use it. |
 | `commands` | `name` (what's typed in the terminal), `program` (inside the install: `{{home}}/…`), `args` put before the typed ones, and `env`. The review before adding a file lists them. |
+
+Services may have `commands` too (web tools can't): Ollama's `ollama` talks to LampRabit's Ollama port. In LampRabit's own manifests a command can also run a copy installed elsewhere, `{{external}}` (the first of `external.paths` that exists), with `if: installed.<id>` on the cases that need LampRabit's own copy; its command is then on PATH even when LampRabit hasn't installed one. `projects: true` gives each project the installed version its version file asks for (`.python-version`), the active version everywhere else:
+
+```yaml
+commands:
+  - name: ollama
+    program:
+      - { value: "{{home}}/ollama{{exe}}", if: installed.ollama }
+      - { value: "{{external}}" }
+    env:
+      OLLAMA_HOST: "127.0.0.1:{{port.api}}"
+  - name: pip
+    program: [{ value: "{{home}}/python.exe", on: [windows] }, { value: "{{home}}/bin/python3" }]
+    args: [-m, pip]
+    projects: true
+```
+
+#### Versions installed by a version manager: `kind: manager` and `source.manager`
+
+Node.js isn't downloaded by LampRabit: NVM installs its versions. Two of LampRabit's own manifests describe that. `nvm.yaml` (`kind: manager`) says where NVM comes from (its `source` and `install` steps: nvm-windows' installer, run elevated; nvm-sh's install script), where an installed NVM is (`external.paths`), and how to run it (its `nvm` command; nvm-sh is a shell function, so bash loads `nvm.sh` first). `node.yaml` has a `source.manager` instead of downloads: which versions to offer and which of the manager's commands do what.
+
+```yaml
+source:
+  manager:
+    with: nvm                                   # the manager's manifest
+    list:
+      url: https://nodejs.org/dist/index.json   # a JSON list of releases, newest first
+      version: version                          # each release's version field
+      label: lts                                # a field that labels a release (its LTS name)
+      min: 18                                   # the oldest major offered
+      keep: 6                                   # how many majors, the newest release of each
+    install: [install, "{{version}}"]
+    uninstall: [uninstall, "{{version}}"]
+    use:
+      - { values: [use, "{{version}}"], on: [windows] }
+      - { values: [alias, default, "{{version}}"], on: [macos, linux] }
+    installed: [{ value: list, on: [windows] }, { values: [ls, --no-colors], on: [macos, linux] }]
+    current: [current]
+    version: [{ value: version, on: [windows] }, { value: --version, on: [macos, linux] }]
+```
+
+Both are LampRabit's own only: a manifest from a file can't use `kind: manager` or `source.manager`. Reading NVM's own files (which versions are in its folder, nvm-windows' `settings.txt` and symlink, nvm-sh's `default` alias) stays in LampRabit: every project start needs it without running NVM.
+
+### Where it fits in LampRabit: `opens`, `recommended`
+
+```yaml
+# A database client: the databases it opens, and what's added to its address to land on
+# each. {port} is the database's port, {index} its place among the installed ones this
+# client opens (the default database first); `database` opens one database ({db}).
+opens:
+  - { service: mariadb, path: "?server=127.0.0.1:{port}&username=root", database: "&db={db}" }
+  - { service: postgres, path: "?pgsql=127.0.0.1:{port}&username=root&db=postgres" }
+# The setup guide's stacks that install it: php, laravel, wordpress, javascript, python,
+# java, go, ai.
+recommended: [php, laravel, wordpress]
+```
+
+An install that writes its own location into its files says so with `moving:`, read by Settings → Move the LampRabit folder before anything moves: `warn` is shown while it's installed (what breaks, what to do after), and `no_spaces` refuses a new location whose path has a space (conda's Miniforge can't live there).
+
+```yaml
+moving:
+  warn: "conda can't be moved with the folder: … Remove and reinstall conda after moving."
+  no_spaces: "conda can't live in a folder whose path has spaces. Choose a path without spaces, or remove conda first."
+```
+
+`opens` puts the client on each database's "Opens in" choice, Home's shortcuts and a project's database link. A client without `path` lands on its own start page (KarotX and pgAdmin list LampRabit's databases already).
 
 ### Is it up: `health`
 

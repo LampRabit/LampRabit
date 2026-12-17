@@ -33,3 +33,5 @@ run:
   test: [-d, "{{home}}", -f, "{{etc}}/httpd.conf", -t]
 keywords: [web server, httpd, htaccess]
 docs: https://httpd.apache.org/docs/2.4/
+# The setup guide's stacks that install it.
+recommended: [php, laravel, wordpress, javascript, python, java, go]

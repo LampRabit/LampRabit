@@ -1,4 +1,4 @@
-import type { Runtime, ServiceKind, Settings, SitesInfo } from "./api";
+import { dbClients, mainPorts, type Runtime, type ServiceKind, type Settings, type SitesInfo } from "./api";
 
 /**
  * Where a developer tool opens: its own domain once the hosts file knows it, otherwise
@@ -15,67 +15,55 @@ export function toolUrl(runtime: Runtime, sites: SitesInfo | undefined, mailUi: 
   return sites?.hostsOk ? tool.url : `http://localhost/${runtime}/`;
 }
 
-/**
- * Every app that can open each database, installed or not, KarotX (LampRabit's own client,
- * the default for all) first. The Services page offers these as the database's default.
- */
-export const DB_CLIENTS = {
-  mariadb: ["karotx", "phpmyadmin", "adminer"],
-  mysql: ["karotx", "phpmyadmin", "adminer"],
-  postgres: ["karotx", "pgadmin", "phppgadmin", "adminer"],
-  mongodb: ["karotx"],
-  redis: ["karotx", "phpredisadmin"],
-} as const satisfies Partial<Record<ServiceKind, readonly Runtime[]>>;
+/** The apps that can open a database, installed or not, from their service files' `opens:` (KarotX first). */
+export const clientsOf = (db: string): Runtime[] => dbClients.filter((c) => c.opens.some((o) => o.service === db)).map((c) => c.tool);
 
-export type DbKind = keyof typeof DB_CLIENTS;
-export const DB_KINDS = Object.keys(DB_CLIENTS) as DbKind[];
-export const isDbKind = (k: string): k is DbKind => k in DB_CLIENTS;
+export type DbKind = ServiceKind;
+/** Every database some client opens, in the clients' order. */
+export const dbKinds = (): DbKind[] => [...new Set(dbClients.flatMap((c) => c.opens.map((o) => o.service)))];
+export const isDbKind = (k: string): k is DbKind => dbClients.some((c) => c.opens.some((o) => o.service === k));
 
 /** The databases a client can open (phpMyAdmin: MariaDB and MySQL). */
-export const databasesOf = (client: string): DbKind[] => DB_KINDS.filter((d) => (DB_CLIENTS[d] as readonly string[]).includes(client));
+export const databasesOf = (client: string): DbKind[] => dbClients.find((c) => c.tool === client)?.opens.map((o) => o.service) ?? [];
 
-const dbPort = (kind: ServiceKind, settings?: Settings) => settings?.ports.services[`${kind}.${kind === "postgres" ? "postgres" : "mysql"}`];
+/** An installed client's address on one database server, and what opens one database there. */
+export interface DbTool {
+  tool: Runtime;
+  url: string;
+  /** Added to `url` to open one database (`{db}`), when the client can. */
+  database: string | null;
+}
 
 /**
- * The installed web tools that open a database server, each with the URL that lands on
- * that server: phpMyAdmin numbers its servers (default database first, as configs.rs
- * writes them), Adminer takes the address, phpPgAdmin and pgAdmin have LampRabit's
- * PostgreSQL in their own lists.
+ * The installed apps that open a database server, each with the URL that lands on that
+ * server, as their service files' `opens:` say: phpMyAdmin numbers its servers (`{index}`,
+ * default database first, as configs.rs writes them), Adminer takes the address (`{port}`),
+ * pgAdmin and KarotX have LampRabit's databases in their own lists.
  */
-export function dbTools(kind: ServiceKind, sites: SitesInfo | undefined, settings: Settings | undefined): { tool: Runtime; url: string }[] {
+export function dbTools(kind: ServiceKind, sites: SitesInfo | undefined, settings: Settings | undefined): DbTool[] {
   const mailUi = settings?.ports.services["mailpit.ui"];
-  const port = dbPort(kind, settings);
-  const at = (tool: Runtime, url: string | undefined, query = "") => (url ? [{ tool, url: `${url}${query}` }] : []);
-  // KarotX, LampRabit's own client, comes first: it lists every local database already.
-  const karotx = at("karotx", toolUrl("karotx", sites, mailUi, settings?.ports.services["karotx.http"]));
-  if (kind === "mongodb") return karotx;
-  if (kind === "redis") return [...karotx, ...at("phpredisadmin", toolUrl("phpredisadmin", sites, mailUi))];
-  if (kind === "mariadb" || kind === "mysql") {
-    const order = (["mariadb", "mysql"] as const)
+  const port = mainPorts[kind] ? settings?.ports.services[mainPorts[kind]] : undefined;
+  return dbClients.flatMap((c) => {
+    const opens = c.opens.find((o) => o.service === kind);
+    if (!opens) return [];
+    const direct = c.uiPort ? settings?.ports.services[`${c.tool}.${c.uiPort}`] : undefined;
+    const url = toolUrl(c.tool, sites, mailUi, direct);
+    if (!url) return [];
+    const installed = c.opens
+      .map((o) => o.service)
       .filter((d) => settings?.versions[d])
       .sort((a, b) => Number(b === settings?.defaultDatabase) - Number(a === settings?.defaultDatabase));
-    return [
-      ...karotx,
-      ...at("phpmyadmin", toolUrl("phpmyadmin", sites, mailUi), `?server=${Math.max(1, order.findIndex((d) => d === kind) + 1)}`),
-      ...at("adminer", toolUrl("adminer", sites, mailUi), `?server=127.0.0.1:${port}&username=root`),
-    ];
-  }
-  if (kind === "postgres") {
-    return [
-      ...karotx,
-      ...at("pgadmin", toolUrl("pgadmin", sites, mailUi, settings?.ports.services["pgadmin.http"])),
-      ...at("phppgadmin", toolUrl("phppgadmin", sites, mailUi)),
-      ...at("adminer", toolUrl("adminer", sites, mailUi), `?pgsql=127.0.0.1:${port}&username=root&db=postgres`),
-    ];
-  }
-  return [];
+    const index = Math.max(1, installed.indexOf(kind) + 1);
+    const path = opens.path.split("{port}").join(String(port ?? "")).split("{index}").join(String(index));
+    return [{ tool: c.tool, url: `${url}${path}`, database: opens.database }];
+  });
 }
 
 /**
  * The tool a database opens in: the one chosen on the Services page (or in Settings) while
  * it's installed, else KarotX, else the first installed.
  */
-export const preferredTool = (kind: ServiceKind, tools: { tool: Runtime; url: string }[], settings: Settings | undefined) =>
+export const preferredTool = <T extends { tool: Runtime }>(kind: ServiceKind, tools: T[], settings: Settings | undefined) =>
   tools.find((t) => t.tool === settings?.dbClients?.[kind]) ?? tools[0];
 
 /** A project's database in the default tool of the default database server, on that database where the tool can. */
@@ -83,6 +71,6 @@ export function databaseUrl(db: string | null | undefined, sites: SitesInfo | un
   const kind = settings?.defaultDatabase ?? "mariadb";
   const tool = preferredTool(kind, dbTools(kind, sites, settings), settings);
   if (!tool) return null;
-  // phpMyAdmin and Adminer open a named database; the others land on the server.
-  return db && (tool.tool === "phpmyadmin" || tool.tool === "adminer") ? `${tool.url}&db=${encodeURIComponent(db)}` : tool.url;
+  // phpMyAdmin and Adminer open a named database (`database:` in their files); the others land on the server.
+  return db && tool.database ? `${tool.url}${tool.database.split("{db}").join(encodeURIComponent(db))}` : tool.url;
 }

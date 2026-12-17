@@ -44,3 +44,12 @@ connects:
     clickhouse: { type: clickhouse, port: tcp, user: default }
     neo4j: { type: neo4j, port: bolt, user: neo4j }
 keywords: [database client, sql, gui, mysql, postgres, mongodb, redis]
+# The setup guide's stacks that install it.
+recommended: [php, laravel, wordpress, python, java, go]
+# LampRabit's own client lists every local database.
+opens:
+  - { service: mariadb }
+  - { service: mysql }
+  - { service: postgres }
+  - { service: mongodb }
+  - { service: redis }

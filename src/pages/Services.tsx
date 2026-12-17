@@ -107,8 +107,8 @@ export default function Services() {
   } else if (runtime === "mongodb" && find("mongodb")?.active && !find("mongosh")?.active) {
     note = "Install mongosh too: the MongoDB shell, which also lets LampRabit stop MongoDB cleanly.";
   }
-  // The PHP tools are folders the web server serves; services link to their own page.
-  if (runtime === "phpmyadmin" || runtime === "adminer" || runtime === "phpredisadmin" || runtime === "phppgadmin") {
+  // Web tools (`kind: tool`) are folders the web server serves; services link to their own page.
+  if (runtime && infoFor(catalog.data, runtime)?.tool) {
     openUrl = toolUrl(runtime, sites.data, settings.data?.ports.services["mailpit.ui"]);
   } else if (runtime) {
     openUrl = serviceLink(infoFor(catalog.data, runtime), sites.data, settings.data)?.url;

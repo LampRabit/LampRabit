@@ -23,3 +23,6 @@ binary: index.php
 needs:
   - { runtime: postgres, why: phpPgAdmin manages LampRabit's PostgreSQL }
   - { runtime: php, min: "8.0", why: phpPgAdmin runs on PHP }
+# LampRabit's PostgreSQL is in phpPgAdmin's own server list.
+opens:
+  - { service: postgres }

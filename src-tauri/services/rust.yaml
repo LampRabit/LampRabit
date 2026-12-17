@@ -64,3 +64,5 @@ install:
       env: { RUSTUP_HOME: "{{home}}/rustup", CARGO_HOME: "{{home}}/cargo" }
   expect: ["{{home}}/cargo/bin/cargo{{exe}}"]
   remove: ["{{home}}/rustup-init{{exe}}"]
+# The setup guide's stacks that install it.
+recommended: [go]

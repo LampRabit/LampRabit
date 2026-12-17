@@ -65,10 +65,42 @@ const byId = new Proxy(labels, { get: (target, key) => (typeof key === "string" 
 export const runtimeLabels = byId as Record<Runtime, string>;
 export const serviceLabels = byId as Record<ServiceKind, string>;
 
-/** Fills runtimeLabels and serviceLabels from the backend; call before rendering. */
+/** A database a client opens, from its manifest's `opens:`. */
+export interface Opens {
+  service: ServiceKind;
+  /** Added to the client's address: `{port}` the server's port, `{index}` its place among the installed ones. */
+  path: string;
+  /** Added after `path` to open one database (`{db}`). */
+  database: string | null;
+}
+
+/** A database client: what it opens, and the port it serves its own page on (KarotX, pgAdmin). */
+export interface DbClient {
+  tool: Runtime;
+  opens: Opens[];
+  uiPort: string | null;
+}
+
+// Database clients and each service's main port, from the same catalog as the labels, in the
+// Services page's order (KarotX, LampRabit's own client, first).
+export const dbClients: DbClient[] = [];
+export const mainPorts: Record<string, string> = {};
+
+/** Fills the labels, database clients and ports from a catalog. */
+export function applyCatalog(catalog: RuntimeCatalog) {
+  for (const r of catalog.runtimes) {
+    labels[r.id] = r.label;
+    if (r.ports[0]) mainPorts[r.id] = r.ports[0].key;
+  }
+  const order = catalog.groups.flatMap((g) => g.items as string[]);
+  const at = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  const clients = catalog.runtimes.filter((r) => r.opens.length > 0).sort((a, b) => at(a.id) - at(b.id));
+  dbClients.splice(0, dbClients.length, ...clients.map((r) => ({ tool: r.id, opens: r.opens, uiPort: r.uiPort })));
+}
+
+/** Fills runtimeLabels, serviceLabels and the database clients from the backend; call before rendering. */
 export async function loadLabels() {
-  const catalog = await invoke<RuntimeCatalog>("runtime_info");
-  for (const r of catalog.runtimes) labels[r.id] = r.label;
+  applyCatalog(await invoke<RuntimeCatalog>("runtime_info"));
 }
 
 export interface UpdateNotice {
@@ -146,6 +178,12 @@ export interface RuntimeInfo {
   /** Other words it's found by, and its documentation. */
   keywords: string[];
   docs: string | null;
+  /** A web tool (PHP pages served under its own .test domain). */
+  tool: boolean;
+  /** Its data folder is a storage folder the user may move (RustFS, MinIO). */
+  storage: boolean;
+  /** The databases it's a client for. */
+  opens: Opens[];
 }
 
 export interface ConfigFileInfo {
@@ -194,6 +232,8 @@ export interface PortField {
 export interface RuntimeCatalog {
   groups: ServiceGroup[];
   runtimes: RuntimeInfo[];
+  /** The setup guide's stacks (php, laravel…) and the runtimes each installs, from the service files. */
+  recommended: Record<string, string[]>;
 }
 
 /** How one need of a runtime version gets met before it's installed. */

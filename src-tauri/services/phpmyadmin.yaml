@@ -22,3 +22,7 @@ binary: index.php
 
 needs:
   - { runtime: php, why: It runs on PHP }
+# phpMyAdmin numbers its servers, the default database first (as configs.rs writes them).
+opens:
+  - { service: mariadb, path: "?server={index}", database: "&db={db}" }
+  - { service: mysql, path: "?server={index}", database: "&db={db}" }

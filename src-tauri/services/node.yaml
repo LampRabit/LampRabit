@@ -1,0 +1,38 @@
+schema: 1
+id: node
+kind: cli
+name: Node.js
+category: languages
+blurb: JavaScript runtime
+origin: Node.js through NVM (nvm-windows on Windows, nvm-sh elsewhere), which downloads and checks each version. An NVM already on the computer is used as is
+homepage: https://nodejs.org
+license: MIT
+docs: https://nodejs.org/docs/latest/api/
+keywords: [nodejs, npm, javascript, nvm]
+recommended: [laravel, javascript]
+
+# Versions are NVM's to install: LampRabit lists what nodejs.org offers and runs NVM's own
+# commands to install, switch and remove them (nvm.yaml says where NVM is and how to run it).
+source:
+  manager:
+    with: nvm
+    list:
+      url: https://nodejs.org/dist/index.json
+      version: version
+      label: lts
+      min: 18
+      keep: 6
+    install: [install, "{{version}}"]
+    uninstall: [uninstall, "{{version}}"]
+    # nvm-windows switches its global link; nvm-sh sets the default for new shells.
+    use:
+      - { values: [use, "{{version}}"], on: [windows] }
+      - { values: [alias, default, "{{version}}"], on: [macos, linux] }
+    installed:
+      - { value: list, on: [windows] }
+      - { values: [ls, --no-colors], on: [macos, linux] }
+    current: [current]
+    version:
+      - { value: version, on: [windows] }
+      - { value: --version, on: [macos, linux] }
+binary: "node{{exe}}"

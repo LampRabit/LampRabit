@@ -622,10 +622,6 @@ pub fn run() {
                         format!("Stopped services left running by an earlier session: {}", leftovers.join(", ")),
                     );
                 }
-                // After reaping, so a Garnet left running doesn't keep its files locked.
-                if runtimes::remove_garnet(&Layout::new(&root)) {
-                    warnings.push("Redis is now real Redis on every platform, replacing Garnet. Install it again from Services → Redis; phpRedisAdmin and redis-cli use it automatically.".into());
-                }
             }
             app.manage(StartupWarnings(std::sync::Mutex::new(warnings)));
             if let Ok(settings) = app.state::<AppState>().settings.try_read() {

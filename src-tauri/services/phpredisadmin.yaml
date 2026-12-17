@@ -11,7 +11,7 @@ keywords: [redis, keys, cache]
 
 source:
   # Source releases only (no separate archives or checksums): HTTPS from GitHub. Its PHP
-  # dependency, Predis, is added after install.
+  # dependency, Predis, is added by `install` below.
   github: erikdubbelboer/phpRedisAdmin
   url: "https://github.com/erikdubbelboer/phpRedisAdmin/archive/refs/tags/v{version}.zip"
   assets:
@@ -20,6 +20,25 @@ source:
   checksum: none
 binary: index.php
 
+# Predis, its Redis client, normally comes through Composer: the exact version its
+# composer.json asks for is added with a two-line autoloader instead, so neither Composer nor
+# PHP is needed to install it. Predis publishes no archives or checksums: HTTPS from GitHub.
+install:
+  fetch:
+    - url: "https://github.com/predis/predis/archive/refs/tags/v{{json:composer.json:require.predis/predis|version}}.zip"
+      sha256: none
+      archive: zip
+      root: autoload.php
+      to: "{{home}}/vendor/predis/predis"
+  write:
+    - path: "{{home}}/vendor/autoload.php"
+      content: |
+        <?php
+        // Written by LampRabit in place of Composer's autoloader.
+        require __DIR__ . '/predis/predis/autoload.php';
+
 needs:
   - { runtime: redis, why: phpRedisAdmin browses LampRabit's Redis }
   - { runtime: php, min: "7.2", why: phpRedisAdmin runs on PHP }
+opens:
+  - { service: redis }

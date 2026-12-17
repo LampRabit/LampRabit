@@ -4,9 +4,9 @@ use crate::*;
 
 /// Services that load the given runtime and must restart when it changes: a service runs
 /// its own runtime, and one that `needs` another (Tomcat and Neo4j run on Java) restarts
-/// with it. PHP and the PHP tools are served by the web servers.
+/// with it. PHP and the web tools (`kind: tool`) are served by the web servers.
 pub(crate) fn dependents(runtime: Runtime) -> Vec<ServiceKind> {
-    if matches!(runtime, Runtime::Php | Runtime::Phppgadmin | Runtime::Adminer | Runtime::Phpmyadmin | Runtime::Phpredisadmin) {
+    if runtime == Runtime::Php || manifest::get(runtime.id()).is_some_and(|m| m.kind == manifest::Kind::Tool) {
         return ServiceKind::WEB.to_vec();
     }
     ServiceKind::all().into_iter().filter(|k| k.id() == runtime.id() || k.manifest().needs.iter().any(|n| n.runtime == runtime.id())).collect()
@@ -126,14 +126,11 @@ async fn start_behind(app: &AppHandle, state: &AppState, url: &str, host: &str) 
             wanted.extend(kind.manifest().needs.iter().filter_map(|n| ServiceKind::from_id(&n.runtime)));
             wanted.push(kind);
         }
-        // The PHP clients are served by the web server; they need a database to show.
+        // The web tools are served by the web server; they need one of the databases they
+        // open (their manifest's `opens`), the default database first.
         None => {
-            let dbs: Vec<&str> = match tool.name.as_str() {
-                "phpmyadmin" | "adminer" => vec![settings.default_database.id(), settings.default_database.other().id()],
-                "phppgadmin" => vec!["postgres"],
-                "phpredisadmin" => vec!["redis"],
-                _ => vec![],
-            };
+            let mut dbs: Vec<&str> = manifest::get(&tool.name).map(|m| m.opens.iter().map(|o| o.service.as_str()).collect()).unwrap_or_default();
+            dbs.sort_by_key(|d| *d != settings.default_database.id());
             let kinds: Vec<ServiceKind> = dbs.into_iter().filter_map(ServiceKind::from_id).collect();
             let mut any_up = false;
             for &k in &kinds {

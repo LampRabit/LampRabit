@@ -51,7 +51,8 @@ export default function ServiceSettings({ runtime }: { runtime: Runtime }) {
   }, [settings.data]);
   // Only services have manifest options; other runtimes (PHP, Java…) have none.
   const service = useQuery({ queryKey: ["services"], queryFn: api.listServices }).data?.find((s) => s.kind === runtime);
-  const servicePorts = infoFor(useCatalog().data, runtime)?.ports ?? [];
+  const info = infoFor(useCatalog().data, runtime);
+  const servicePorts = info?.ports ?? [];
   const options = useQuery({
     queryKey: ["service-options", runtime],
     queryFn: () => api.serviceOptions(runtime as ServiceKind),
@@ -86,7 +87,8 @@ export default function ServiceSettings({ runtime }: { runtime: Runtime }) {
   const fields = portsFor(runtime, draft, os);
   const workers = runtime === "php" && os === "windows";
   const database = runtime === "mariadb" || runtime === "mysql";
-  const storage = runtime === "rustfs" || runtime === "minio";
+  // Services whose file says `data: storage` (RustFS, MinIO) keep their data where the user picks.
+  const storage = !!info?.storage;
   const declared = options.data ?? [];
   if (!server && fields.length === 0 && !workers && runtime !== "mailpit" && !database && !storage && declared.length === 0 && servicePorts.length === 0) return null;
 

@@ -100,3 +100,5 @@ binding:
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-mail</artifactId>
           </dependency>
+# The setup guide's stacks that install it.
+recommended: [php, laravel, wordpress]

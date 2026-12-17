@@ -124,7 +124,8 @@ pub(crate) fn service_fingerprint(kind: ServiceKind, settings: &Settings, layout
             "{ports:?} {:?} {:?} {} {} {} {}",
             settings.web_servers, settings.ports, settings.tld, settings.https_by_default, settings.php_workers, settings.route_mail
         )
-    } else if matches!(kind, ServiceKind::Rustfs | ServiceKind::Minio) {
+    } else if kind.manifest().data == manifest::DataMode::Storage {
+        // Its data lives in the storage folder from Settings (`data: storage`).
         format!("{ports:?} {:?}", settings.storage_dir(layout, kind.id()))
     } else {
         format!("{ports:?}")

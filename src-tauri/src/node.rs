@@ -1,5 +1,11 @@
 //! Node.js versions through NVM: nvm-windows on Windows, nvm (nvm-sh) on macOS and Linux.
 //! NVM is only installed when the user asks; an existing installation is used as is.
+//!
+//! The service files say what can be said as data: `services/nvm.yaml` where NVM comes from,
+//! where an installed one is and how to run it; `services/node.yaml` which Node versions to
+//! offer and which NVM commands install, switch, list and remove them. What stays here is
+//! reading NVM's own files (its version folders, nvm-windows' settings.txt and symlink, nvm-sh's
+//! default alias), which every project start needs without running NVM.
 
 use std::{path::PathBuf, process::Stdio};
 
@@ -8,9 +14,11 @@ use tauri::AppHandle;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::{
+    config::Settings,
     error::{Error, Result},
     layout::Layout,
     logs::{self, Level},
+    manifest::{self, Ctx, ManagerSource, Manifest},
     procgroup,
 };
 
@@ -47,8 +55,9 @@ pub struct NodeRelease {
 }
 
 /// An environment variable from the process, or (Windows) from the registry, where a
-/// fresh NVM install writes it without the running app seeing it.
-fn env_var(name: &str) -> Option<String> {
+/// fresh NVM install writes it without the running app seeing it. Service files' `{{env.X}}`
+/// read it this way too.
+pub fn env_var(name: &str) -> Option<String> {
     if let Ok(v) = std::env::var(name)
         && !v.is_empty() {
             return Some(v);
@@ -90,25 +99,44 @@ fn expand(value: &str) -> String {
     out
 }
 
-fn nvm_windows() -> Option<(PathBuf, String)> {
-    let home = env_var("NVM_HOME")?;
-    let exe = PathBuf::from(&home).join("nvm.exe");
-    exe.exists().then(|| (exe, env_var("NVM_SYMLINK").unwrap_or_default()))
+/// node.yaml's `source.manager`: the NVM commands for each job, and where versions are listed.
+fn manager() -> &'static ManagerSource {
+    manifest::managed("node").and_then(|m| m.source.here()).and_then(|s| s.manager.as_ref()).expect("node.yaml installs through a manager")
+}
+
+/// The manager's own service file (nvm.yaml).
+fn nvm_manifest() -> &'static Manifest {
+    manifest::managed(&manager().with).expect("node.yaml's manager is built in")
+}
+
+/// What nvm.yaml is rendered with: it only reads environment variables, so no settings or
+/// LampRabit folders are involved.
+fn blank() -> (Settings, Layout) {
+    (Settings::default(), Layout::new(std::env::temp_dir()))
+}
+
+/// The installed NVM (nvm.yaml's `external`): nvm-windows' nvm.exe, nvm-sh's nvm.sh.
+fn nvm_location() -> Option<PathBuf> {
+    let (settings, layout) = blank();
+    nvm_manifest().external_path(&settings, &layout)
+}
+
+/// NVM's own folder: NVM_HOME on Windows, NVM_DIR elsewhere.
+fn nvm_dir() -> Option<PathBuf> {
+    nvm_location().and_then(|p| p.parent().map(PathBuf::from))
 }
 
 /// nvm-windows' symlink to the active version, the folder that should answer `node`.
 pub fn nvm_symlink() -> Option<PathBuf> {
-    nvm_windows().map(|(_, link)| PathBuf::from(link)).filter(|l| !l.as_os_str().is_empty())
+    if !cfg!(windows) || nvm_location().is_none() {
+        return None;
+    }
+    env_var("NVM_SYMLINK").map(PathBuf::from).filter(|l| !l.as_os_str().is_empty())
 }
 
 /// NVM (nvm-windows, or nvm-sh elsewhere) is there to install Node versions with.
 pub fn nvm_installed() -> bool {
-    if cfg!(windows) { nvm_windows().is_some() } else { nvm_sh_dir().is_some() }
-}
-
-fn nvm_sh_dir() -> Option<PathBuf> {
-    let dir = env_var("NVM_DIR").map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".nvm")))?;
-    dir.join("nvm.sh").exists().then_some(dir)
+    nvm_location().is_some()
 }
 
 fn developer_mode() -> bool {
@@ -125,22 +153,24 @@ fn developer_mode() -> bool {
     false
 }
 
-/// Runs an NVM command, mirroring its output to the System log. Returns stdout.
-async fn nvm(app: &AppHandle, args: &[&str]) -> Result<String> {
-    let mut cmd = if cfg!(windows) {
-        let (exe, symlink) = nvm_windows().ok_or_else(|| Error::msg("NVM isn't installed"))?;
-        let mut c = tokio::process::Command::new(&exe);
-        c.args(args)
-            .env("NVM_HOME", exe.parent().unwrap())
-            .env("NVM_SYMLINK", symlink);
-        c
-    } else {
-        let dir = nvm_sh_dir().ok_or_else(|| Error::msg("NVM isn't installed"))?;
-        let quoted: Vec<String> = args.iter().map(|a| format!("'{}'", a.replace('\'', ""))).collect();
-        let mut c = tokio::process::Command::new("bash");
-        c.args(["-c", &format!("export NVM_DIR='{}'; . \"$NVM_DIR/nvm.sh\"; nvm {}", dir.display(), quoted.join(" "))]);
-        c
-    };
+/// Runs an NVM command (nvm.yaml's `nvm` command, then `args`), mirroring its output to the
+/// System log. Returns stdout.
+async fn nvm(app: &AppHandle, args: &[String]) -> Result<String> {
+    if !nvm_installed() {
+        return Err(Error::msg("NVM isn't installed"));
+    }
+    let m = nvm_manifest();
+    let c = m.commands.first().ok_or_else(|| Error::msg("nvm.yaml has no nvm command"))?;
+    let (settings, layout) = blank();
+    let ctx = Ctx::any(m, &settings, &layout);
+    let program = ctx.text(&c.program)?.ok_or_else(|| Error::msg("NVM doesn't run on this platform"))?;
+    let mut cmd = tokio::process::Command::new(&program);
+    cmd.args(ctx.args(&c.args)?).args(args);
+    for (key, value) in c.env.iter() {
+        if let Some(value) = ctx.text(value)? {
+            cmd.env(key, value);
+        }
+    }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     procgroup::prepare(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| Error::msg(format!("Couldn't run nvm: {e}")))?;
@@ -195,24 +225,22 @@ fn parse_versions(text: &str) -> (Vec<String>, Option<String>) {
 }
 
 pub async fn status(app: &AppHandle) -> NodeStatus {
-    let manager = if cfg!(windows) {
-        nvm_windows().map(|_| "nvm-windows")
-    } else {
-        nvm_sh_dir().map(|_| "nvm")
-    };
-    let Some(manager) = manager else {
+    if !nvm_installed() {
         return NodeStatus { manager: None, manager_version: None, current: None, installed: vec![], needs_elevation: false, package_managers: vec![], corepack: false };
-    };
-    let manager_version = nvm(app, &[if cfg!(windows) { "version" } else { "--version" }]).await.ok().map(|v| v.trim().to_string());
-    let list = nvm(app, &if cfg!(windows) { vec!["list"] } else { vec!["ls", "--no-colors"] }).await.unwrap_or_default();
+    }
+    let manager_name = if cfg!(windows) { "nvm-windows" } else { "nvm" };
+    let args = |list: &[manifest::Arg]| ManagerSource::args(list, "");
+    let mgr = manager();
+    let manager_version = nvm(app, &args(&mgr.version)).await.ok().map(|v| v.trim().to_string());
+    let list = nvm(app, &args(&mgr.installed)).await.unwrap_or_default();
     let (installed, mut current) = parse_versions(&list);
     if current.is_none() {
-        current = nvm(app, &["current"]).await.ok().map(|c| c.trim().trim_start_matches('v').to_string()).filter(|c| c.contains('.'));
+        current = nvm(app, &args(&mgr.current)).await.ok().map(|c| c.trim().trim_start_matches('v').to_string()).filter(|c| c.contains('.'));
     }
     let bin = for_project(None, std::path::Path::new(".")).ok().map(|(_, bin)| bin);
     let has = |name: &str| bin.as_ref().is_some_and(|b| b.join(if cfg!(windows) { format!("{name}.cmd") } else { name.to_string() }).exists());
     NodeStatus {
-        manager: Some(manager),
+        manager: Some(manager_name),
         manager_version,
         current,
         installed,
@@ -259,27 +287,22 @@ async fn run_tool(program: &std::path::Path, args: &[&str], path: &std::ffi::OsS
     Err(Error::msg(format!("{} {} failed: {last}", program.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), args.join(" "))))
 }
 
-/// The newest release of each recent Node major, LTS first, from nodejs.org.
+/// The newest release of each recent major, from the list node.yaml names (nodejs.org).
 pub async fn available(client: &reqwest::Client) -> Result<Vec<NodeRelease>> {
-    let index: Vec<serde_json::Value> = client
-        .get("https://nodejs.org/dist/index.json")
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| Error::msg(format!("Couldn't load Node versions: {e}")))?
-        .json()
-        .await
-        .map_err(|e| Error::msg(format!("Couldn't load Node versions: {e}")))?;
+    let list = &manager().list;
+    let err = |e: reqwest::Error| Error::msg(format!("Couldn't load Node versions: {e}"));
+    let index: Vec<serde_json::Value> = client.get(&list.url).send().await.and_then(|r| r.error_for_status()).map_err(err)?.json().await.map_err(err)?;
     let mut out: Vec<NodeRelease> = Vec::new();
     for r in index {
-        let Some(v) = r["version"].as_str() else { continue };
+        let Some(v) = r[list.version.as_str()].as_str() else { continue };
         let v = v.trim_start_matches('v');
-        let Some(major) = v.split('.').next().and_then(|m| m.parse().ok()) else { continue };
-        if major < 18 || out.iter().any(|x| x.major == major) {
+        let Some(major) = v.split('.').next().and_then(|m| m.parse::<u32>().ok()) else { continue };
+        if list.min.is_some_and(|min| u64::from(major) < min) || out.iter().any(|x| x.major == major) {
             continue;
         }
-        out.push(NodeRelease { version: v.to_string(), major, lts: r["lts"].as_str().map(str::to_string) });
-        if out.len() == 6 {
+        let lts = list.label.as_deref().and_then(|l| r[l].as_str()).map(str::to_string);
+        out.push(NodeRelease { version: v.to_string(), major, lts });
+        if list.keep.is_some_and(|keep| out.len() >= keep) {
             break;
         }
     }
@@ -288,107 +311,44 @@ pub async fn available(client: &reqwest::Client) -> Result<Vec<NodeRelease>> {
 
 pub async fn install_version(app: &AppHandle, version: &str) -> Result<()> {
     logs::system(app, Level::Info, format!("Installing Node {version} with NVM"));
-    nvm(app, &["install", version]).await?;
+    nvm(app, &ManagerSource::args(&manager().install, version)).await?;
     logs::system(app, Level::Info, format!("Installed Node {version}"));
     Ok(())
 }
 
-/// Makes a version the default. nvm-windows switches the global symlink; nvm-sh sets
-/// the default alias for new shells.
+/// Makes a version the default (node.yaml's `use`): nvm-windows switches the global
+/// symlink; nvm-sh sets the default alias for new shells.
 pub async fn use_version(app: &AppHandle, version: &str) -> Result<()> {
-    if cfg!(windows) {
-        nvm(app, &["use", version]).await?;
-    } else {
-        nvm(app, &["alias", "default", version]).await?;
-    }
+    nvm(app, &ManagerSource::args(&manager().use_, version)).await?;
     logs::system(app, Level::Info, format!("Node {version} is now the default"));
     Ok(())
 }
 
 pub async fn uninstall_version(app: &AppHandle, version: &str) -> Result<()> {
-    nvm(app, &["uninstall", version]).await?;
+    nvm(app, &ManagerSource::args(&manager().uninstall, version)).await?;
     logs::system(app, Level::Info, format!("Removed Node {version}"));
     Ok(())
 }
 
-/// Installs NVM with its official installer (Windows: elevated nvm-setup.exe; elsewhere
-/// the nvm-sh install script, which adds itself to your shell profile).
+/// Installs NVM as nvm.yaml says: its newest release (nvm-windows' installer, checksum
+/// checked, run elevated; nvm-sh's install script, which adds itself to your shell profile),
+/// downloaded into a scratch folder that's removed afterwards.
 pub async fn install_nvm(app: &AppHandle, client: &reqwest::Client, layout: &Layout) -> Result<()> {
-    let err = |e: reqwest::Error| Error::msg(format!("Download failed: {e}"));
-    if cfg!(windows) {
-        let release: serde_json::Value = client
-            .get("https://api.github.com/repos/coreybutler/nvm-windows/releases/latest")
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(err)?
-            .json()
-            .await
-            .map_err(err)?;
-        let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
-        let asset = release["assets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(&format!("{arch}-setup.exe")) || n == "nvm-setup.exe"))
-            .ok_or_else(|| Error::msg("Couldn't find the nvm-windows installer"))?;
-        let bytes = client.get(asset["browser_download_url"].as_str().unwrap_or_default()).send().await.and_then(|r| r.error_for_status()).map_err(err)?.bytes().await.map_err(err)?;
-        if let Some(expected) = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")) {
-            use sha2::Digest;
-            let actual: String = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-            if actual != expected {
-                return Err(Error::msg("The nvm-windows installer failed its checksum check."));
-            }
-        }
-        std::fs::create_dir_all(layout.tmp())?;
-        let setup = layout.tmp().join("nvm-setup.exe");
-        std::fs::write(&setup, &bytes)?;
-        logs::system(app, Level::Info, "Running the nvm-windows installer (needs administrator approval)");
-        let launcher = format!(
-            "try {{ $p = Start-Process -FilePath '{}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Verb RunAs -Wait -PassThru; exit $p.ExitCode }} catch {{ exit 1223 }}",
-            setup.display().to_string().replace('\'', "''")
-        );
-        let mut cmd = tokio::process::Command::new("powershell");
-        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &launcher]);
-        procgroup::prepare(&mut cmd);
-        let status = cmd.status().await?;
-        let _ = std::fs::remove_file(&setup);
-        match status.code() {
-            Some(0) => {}
-            Some(1223) => return Err(Error::msg("Installing NVM was cancelled.")),
-            code => return Err(Error::msg(format!("The NVM installer exited with code {}.", code.unwrap_or(-1)))),
-        }
-    } else {
-        let release: serde_json::Value = client
-            .get("https://api.github.com/repos/nvm-sh/nvm/releases/latest")
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(err)?
-            .json()
-            .await
-            .map_err(err)?;
-        let tag = release["tag_name"].as_str().ok_or_else(|| Error::msg("Couldn't find the latest nvm release"))?;
-        let script = client
-            .get(format!("https://raw.githubusercontent.com/nvm-sh/nvm/{tag}/install.sh"))
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(err)?
-            .text()
-            .await
-            .map_err(err)?;
-        std::fs::create_dir_all(layout.tmp())?;
-        let path = layout.tmp().join("nvm-install.sh");
-        std::fs::write(&path, script)?;
-        let status = tokio::process::Command::new("bash").arg(&path).status().await?;
-        let _ = std::fs::remove_file(&path);
-        if !status.success() {
-            return Err(Error::msg("The nvm install script failed; see the Logs page."));
-        }
+    let m = nvm_manifest();
+    let src = m.source.here().ok_or_else(|| manifest::no_download(m))?;
+    let url = manifest::catalog_url(src).ok_or_else(|| manifest::no_download(m))?;
+    let release = crate::runtimes::get_json(client, &url).await?;
+    let found = manifest::select(m, src, &release)?.into_iter().next().ok_or_else(|| manifest::no_download(m))?;
+    let home = layout.bin(&m.id, &found.version);
+    let name = src.save_as.as_deref().unwrap_or("nvm-setup").replace("{version}", &found.version);
+    let result = async {
+        crate::runtimes::fetch_into(client, layout, &found.url, found.sha256.as_deref(), found.archive, std::path::Path::new(&name), &home).await?;
+        logs::system(app, Level::Info, if cfg!(windows) { "Running the nvm-windows installer (needs administrator approval)" } else { "Running the nvm install script" });
+        crate::setup::install(client, m, &Settings::default(), layout, &found.version, &[]).await
     }
+    .await;
+    let _ = std::fs::remove_dir_all(&home);
+    result.map_err(|e| Error::msg(format!("Installing NVM failed: {e}")))?;
     logs::system(app, Level::Info, "NVM installed");
     Ok(())
 }
@@ -398,11 +358,11 @@ pub async fn install_nvm(app: &AppHandle, client: &reqwest::Client, layout: &Lay
 fn versions_dir() -> Option<PathBuf> {
     if cfg!(windows) {
         // nvm-windows installs into `root:` from its settings.txt, which needn't be NVM_HOME.
-        let home = nvm_windows().and_then(|(exe, _)| exe.parent().map(PathBuf::from))?;
+        let home = nvm_dir()?;
         let settings = std::fs::read_to_string(home.join("settings.txt")).unwrap_or_default();
         Some(settings_root(&settings).map_or(home, PathBuf::from))
     } else {
-        nvm_sh_dir().map(|d| d.join("versions").join("node"))
+        nvm_dir().map(|d| d.join("versions").join("node"))
     }
 }
 
@@ -448,7 +408,7 @@ fn default_version(installed: &[String]) -> Option<String> {
         let name = target.file_name()?.to_str()?.trim_start_matches('v').to_string();
         installed.contains(&name).then_some(name)
     } else {
-        let alias = std::fs::read_to_string(nvm_sh_dir()?.join("alias").join("default")).ok()?;
+        let alias = std::fs::read_to_string(nvm_dir()?.join("alias").join("default")).ok()?;
         resolve(alias.trim(), installed)
     }
 }
@@ -523,6 +483,22 @@ mod tests {
         assert_eq!(resolve("lts/jod", &installed).as_deref(), Some("24.22.1"));
         assert_eq!(resolve("2", &installed), None, "a major must match exactly, not as a prefix");
         assert_eq!(resolve("20", &installed), None);
+    }
+
+    #[test]
+    fn node_yaml_says_which_nvm_commands_to_run() {
+        let m = manager();
+        assert_eq!(m.with, "nvm");
+        assert_eq!(ManagerSource::args(&m.install, "22.1.0"), ["install", "22.1.0"]);
+        assert_eq!(ManagerSource::args(&m.uninstall, "22.1.0"), ["uninstall", "22.1.0"]);
+        let switch = ManagerSource::args(&m.use_, "22.1.0");
+        if cfg!(windows) {
+            assert_eq!(switch, ["use", "22.1.0"]);
+        } else {
+            assert_eq!(switch, ["alias", "default", "22.1.0"]);
+        }
+        assert!(nvm_manifest().commands.iter().any(|c| c.name == "nvm"));
+        assert!(nvm_manifest().external.is_some(), "an NVM already on the computer is found through nvm.yaml");
     }
 
     #[test]

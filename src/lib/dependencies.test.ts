@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { RuntimeInfo, ServiceInfo } from "./api";
+import { applyCatalog, type RuntimeCatalog, type RuntimeInfo, type ServiceInfo } from "./api";
 import { names, stoppedNeeds } from "./dependencies";
+import fixtures from "../../scripts/screenshots/fixtures.json";
+
+// Which databases each client opens comes from the catalog, as in the app.
+applyCatalog(fixtures.catalog as unknown as RuntimeCatalog);
 
 const svc = (kind: string, state: string, installed = true) => ({ kind, label: kind[0].toUpperCase() + kind.slice(1), state, installed }) as unknown as ServiceInfo;
 const info = (needs: string[]) => ({ needs }) as unknown as RuntimeInfo;

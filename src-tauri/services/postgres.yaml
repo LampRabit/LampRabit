@@ -87,3 +87,5 @@ backup:
     # --no-owner: the backup may come from another user's server.
     - program: "{{home}}/bin/pg_restore{{exe}}"
       args: [-h, 127.0.0.1, -p, "{{port.postgres}}", -U, postgres, --clean, --if-exists, --no-owner, -d, "{{database}}", "{{file}}"]
+# The setup guide's stacks that install it.
+recommended: [python, java, go]

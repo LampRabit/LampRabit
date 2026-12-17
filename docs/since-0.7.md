@@ -30,11 +30,15 @@ Everything added, changed and fixed on the way to the next release, written for 
 ## Changed
 
 - **Updates for KarotX and the Laravel CLI**: Services now offers updates for every service file, including ones added without code. LampRabit's own tools and command-line tools that only publish their newest release (Laravel CLI, Bun, uv) update to any newer version; languages and servers still only get patches in their line.
-- **PHP is defined by a service file** like every other runtime (only ngrok is left in code): its Services page says the Windows builds are SHA-256 checked, links to PHP's documentation, and search finds it by "laravel", "symfony", "wordpress" or "extensions". The versions offered are the same: 8.1 and newer.
+- **PHP is defined by a service file** like every other runtime (and ngrok since): its Services page says the Windows builds are SHA-256 checked, links to PHP's documentation, and search finds it by "laravel", "symfony", "wordpress" or "extensions". The versions offered are the same: 8.1 and newer.
 - Service files can set the oldest version offered (`oldest`), pick a file by its key in a vendor's list, and use `*` in label maps ([docs/services.md](services.md)).
 - ngrok installs a numbered version checked against its published SHA-256 (it was ngrok's unversioned "stable" download, checked only by HTTPS), and gets update notices like every other tool.
+- **More of LampRabit is described by service files** instead of code ([docs/services.md](services.md)): which database each web tool opens and how (`opens`), which services each setup-guide stack installs (`recommended`), phpRedisAdmin's Predis download (`install.fetch`), the `ollama`, `python`, `python3` and `pip` commands (`commands`, with `projects: true` for each project's Python), and where NVM comes from, where an installed one is and which of its commands install and switch Node versions (`nvm.yaml`, `node.yaml`). Nothing changes in use, except that phpPgAdmin now shows on Home's shortcuts too.
 
 ## Fixed
+
+- Moving the LampRabit folder checks what's installed first: with conda installed, a new location with a space in its path is refused (Miniforge can't live there, not even reinstalled), and on Windows it warns that Python projects' virtual environment commands (`pip.exe`, `flask.exe`) keep the old path. Which installs can't move is in their service files (`moving:`).
+- The clean-up of Garnet (the Redis replacement LampRabit 0.1 used) no longer runs on every start.
 
 - PHP on Windows can make HTTPS requests with cURL (Laravel's `Http`, Guzzle, Stripe, Socialite…): it had no CA bundle and failed with "cURL error 60". It now trusts what Windows trusts, company proxies and antivirus included, and LampRabit's own CA, so one local site can call another over HTTPS.
 

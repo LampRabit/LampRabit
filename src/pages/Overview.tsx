@@ -1024,16 +1024,32 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
   const mailUi = settings?.ports.services["mailpit.ui"];
   const up = (kind: ServiceKind) => services.some((s) => s.kind === kind && s.state === "running");
   const web = primaryServer(settings);
-  const db = up("mariadb") || up("mysql");
 
   const installed = (kind: ServiceKind) => services.some((s) => s.kind === kind && s.installed);
   // With no web server installed, a tool at a .test address can't open: say so on its row.
   const noServer = services.length > 0 && !hasWebServer(services);
   const blocked = (url: string | undefined) => noServer && !!url && needsWebServer(url, settings?.tld ?? "test");
-  const webTool = (tool: "phpmyadmin" | "adminer" | "phpredisadmin") => () => {
-    const url = toolUrl(tool, sites, mailUi);
-    if (url) openUrl(url).catch(notifyError);
-  };
+  const catalog = useCatalog();
+  // Every web tool that opens a database (its file's `kind: tool` and `opens:`): it needs the
+  // web server and one of those databases running.
+  const webTools = (catalog.data?.runtimes ?? [])
+    .filter((r) => r.tool && r.opens.length > 0)
+    .map((r) => {
+      const dbs = [...new Set(r.opens.map((o) => o.service))];
+      const url = toolUrl(r.id, sites, mailUi);
+      return {
+        tool: r.id,
+        label: r.label,
+        ready: up(web) && dbs.some(up),
+        need: `Starts ${serviceLabels[web]} and ${dbs.length > 1 ? "a database" : serviceLabels[dbs[0]]}, then opens`,
+        readyText: r.blurb,
+        installed: !!url,
+        url,
+        open: () => {
+          if (url) openUrl(url).catch(notifyError);
+        },
+      };
+    });
   const tools = [
     // LampRabit's own database client first; opening it starts it (and the web server).
     {
@@ -1050,9 +1066,7 @@ function QuickShortcuts({ sites, services, settings }: { sites?: SitesInfo; serv
       },
     },
     { tool: "mailpit" as const, label: "Mailpit inbox", ready: up("mailpit"), need: "Starts Mailpit, then opens", readyText: "Open inbox", installed: installed("mailpit"), url: toolUrl("mailpit", sites, mailUi), open: () => openUrl(toolUrl("mailpit", sites, mailUi) ?? "http://localhost:8025/").catch(notifyError) },
-    { tool: "phpmyadmin" as const, label: "phpMyAdmin", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Browse databases", installed: !!toolUrl("phpmyadmin", sites, mailUi), url: toolUrl("phpmyadmin", sites, mailUi), open: webTool("phpmyadmin") },
-    { tool: "adminer" as const, label: "Adminer", ready: up(web) && db, need: `Starts ${serviceLabels[web]} and a database, then opens`, readyText: "Lightweight database admin", installed: !!toolUrl("adminer", sites, mailUi), url: toolUrl("adminer", sites, mailUi), open: webTool("adminer") },
-    { tool: "phpredisadmin" as const, label: "phpRedisAdmin", ready: up(web) && up("redis"), need: `Starts ${serviceLabels[web]} and Redis, then opens`, readyText: "Browse Redis keys", installed: !!toolUrl("phpredisadmin", sites, mailUi), url: toolUrl("phpredisadmin", sites, mailUi), open: webTool("phpredisadmin") },
+    ...webTools,
   ];
   const readyCount = tools.filter((t) => t.installed && t.ready).length;
 

@@ -19,3 +19,8 @@ binary: adminer.php
 
 needs:
   - { runtime: php, why: It runs on PHP }
+# Adminer takes the server's address.
+opens:
+  - { service: mariadb, path: "?server=127.0.0.1:{port}&username=root", database: "&db={db}" }
+  - { service: mysql, path: "?server=127.0.0.1:{port}&username=root", database: "&db={db}" }
+  - { service: postgres, path: "?pgsql=127.0.0.1:{port}&username=root&db=postgres" }

@@ -41,6 +41,11 @@ vi.mock("../lib/api", async (importOriginal) => {
         { id: "tools", title: "Developer tools", blurb: "", items: ["karotx", "git", "mailpit", "phpmyadmin", "composer", "redis"] },
       ],
       runtimes: Object.entries(labels).map(([id, label]) => ({ id, label, blurb: "", source: "", unavailable: null, needs: [], suggests: [] })),
+      recommended: {
+        php: ["apache", "php", "composer", "mariadb", "mailpit", "karotx", "git"],
+        laravel: ["apache", "php", "composer", "mariadb", "redis", "mailpit", "karotx", "node", "git"],
+        python: ["apache", "python", "postgres", "redis", "karotx", "git"],
+      },
     }),
     starterPlan: record("starterPlan", (ids: string[]) =>
       ids.map((runtime) => ({ runtime, label: labels[runtime] ?? runtime, blurb: "", action: { kind: "install", release: { runtime, version: "1.0.0" } }, size: 1_000_000 })),

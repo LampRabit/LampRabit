@@ -51,15 +51,16 @@ import { Button } from "./ui";
 
 type UsageId = "php" | "laravel" | "wordpress" | "javascript" | "python" | "java" | "go" | "ai";
 
-export const usages: { id: UsageId; title: string; blurb: string; icon: typeof Globe; runtimes: string[] }[] = [
-  { id: "php", title: "PHP websites", blurb: "Plain PHP, Symfony, CodeIgniter…", icon: Globe, runtimes: ["apache", "php", "composer", "mariadb", "mailpit", "karotx", "git"] },
-  { id: "laravel", title: "Laravel", blurb: "With Vite, queues and cache", icon: Layers, runtimes: ["apache", "php", "composer", "mariadb", "redis", "mailpit", "karotx", "node", "git"] },
-  { id: "wordpress", title: "WordPress", blurb: "Themes, plugins and sites", icon: Newspaper, runtimes: ["apache", "php", "mariadb", "mailpit", "karotx", "git"] },
-  { id: "javascript", title: "JavaScript", blurb: "Node.js, Next.js, Vite, Express…", icon: Braces, runtimes: ["apache", "node", "git"] },
-  { id: "python", title: "Python", blurb: "Django, Flask, FastAPI", icon: FlaskConical, runtimes: ["apache", "python", "postgres", "redis", "karotx", "git"] },
-  { id: "java", title: "Java", blurb: "Spring Boot, Tomcat web apps", icon: Coffee, runtimes: ["apache", "java", "maven", "tomcat", "postgres", "karotx", "git"] },
-  { id: "go", title: "Go and Rust", blurb: "APIs and services", icon: Terminal, runtimes: ["apache", "go", "rust", "postgres", "redis", "karotx", "git"] },
-  { id: "ai", title: "AI and automation", blurb: "Local models and workflows", icon: Bot, runtimes: ["ollama", "n8n"] },
+// What each stack installs comes from the service files (`recommended:`, catalog.recommended).
+export const usages: { id: UsageId; title: string; blurb: string; icon: typeof Globe }[] = [
+  { id: "php", title: "PHP websites", blurb: "Plain PHP, Symfony, CodeIgniter…", icon: Globe },
+  { id: "laravel", title: "Laravel", blurb: "With Vite, queues and cache", icon: Layers },
+  { id: "wordpress", title: "WordPress", blurb: "Themes, plugins and sites", icon: Newspaper },
+  { id: "javascript", title: "JavaScript", blurb: "Node.js, Next.js, Vite, Express…", icon: Braces },
+  { id: "python", title: "Python", blurb: "Django, Flask, FastAPI", icon: FlaskConical },
+  { id: "java", title: "Java", blurb: "Spring Boot, Tomcat web apps", icon: Coffee },
+  { id: "go", title: "Go and Rust", blurb: "APIs and services", icon: Terminal },
+  { id: "ai", title: "AI and automation", blurb: "Local models and workflows", icon: Bot },
 ];
 
 /** Services-page entries that aren't components to add here. */
@@ -94,10 +95,10 @@ function Flow({ settings, firstRun = false, only, onDone }: { settings: Settings
   // In the Services page's order, so each category's components stay together.
   const order = useMemo(() => (catalog.data?.groups ?? []).flatMap((g) => g.items), [catalog.data]);
   const chosen = useMemo(() => {
-    const ids = [...new Set([...usages.filter((u) => picked.includes(u.id)).flatMap((u) => u.runtimes), ...extra])];
+    const ids = [...new Set([...usages.filter((u) => picked.includes(u.id)).flatMap((u) => catalog.data?.recommended[u.id] ?? []), ...extra])];
     const at = (id: string) => (order.indexOf(id) < 0 ? order.length : order.indexOf(id));
     return ids.sort((a, b) => at(a) - at(b));
-  }, [picked, extra, order]);
+  }, [picked, extra, order, catalog.data]);
   const wanted = chosen.filter((r) => !skipped.has(r));
 
   const finishFolder = useMutation({

@@ -105,3 +105,6 @@ keywords: [postgres, postgresql, admin, gui]
 docs: https://www.pgadmin.org/docs/
 config_files:
   - { path: "{{var.package}}/config_local.py" }
+# LampRabit's PostgreSQL is in pgAdmin's own server list.
+opens:
+  - { service: postgres }

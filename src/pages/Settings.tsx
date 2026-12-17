@@ -23,7 +23,7 @@ import {
 import clsx from "clsx";
 import { allServers, api, runtimeLabels, type EnvPaths, type PortStatus, type Runtime, type Server, type Settings as SettingsT } from "../lib/api";
 import { useAppStore, notifyError } from "../lib/store";
-import { DB_KINDS, dbTools, preferredTool } from "../lib/tools";
+import { dbKinds, dbTools, preferredTool } from "../lib/tools";
 import { sections } from "../lib/settingsSections";
 import { useTheme } from "../lib/theme";
 import { useMotion } from "../lib/motion";
@@ -774,7 +774,7 @@ function DefaultDbTools() {
   const sites = useQuery({ queryKey: ["sites"], queryFn: api.listSites });
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const choose = useMutation({ mutationFn: ({ kind, tool }: { kind: string; tool: string }) => api.setDbClient(kind, tool), onError: notifyError });
-  return DB_KINDS.filter((kind) => settings.data?.versions[kind]).map((kind) => {
+  return dbKinds().filter((kind) => settings.data?.versions[kind]).map((kind) => {
     const tools = dbTools(kind, sites.data, settings.data);
     if (tools.length < 2) return null;
     return (

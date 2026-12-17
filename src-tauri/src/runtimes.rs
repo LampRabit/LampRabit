@@ -428,7 +428,7 @@ async fn own_builds(client: &reqwest::Client, runtime: Runtime) -> Result<Vec<Re
 }
 
 /// windows.php.net lists the newest patch release of every branch, with checksums.
-async fn get_json(client: &reqwest::Client, url: &str) -> Result<Value> {
+pub(crate) async fn get_json(client: &reqwest::Client, url: &str) -> Result<Value> {
     let mut request = client.get(url);
     // GitHub's API wants its own media type (other hosts, npm's registry for one, refuse
     // it), and allows 60 anonymous requests an hour; a token raises that to 5000.
@@ -603,41 +603,6 @@ pub fn compass_program(home: &Path) -> Option<PathBuf> {
     })
 }
 
-/// phpRedisAdmin talks to Redis through Predis, normally installed by Composer. LampRabit
-/// adds the exact version its composer.json asks for, with a two-line autoloader, so
-/// neither Composer nor PHP is needed to install it.
-pub async fn add_predis(client: &reqwest::Client, layout: &Layout, version: &str) -> Result<()> {
-    let home = layout.bin("phpredisadmin", version);
-    let target = home.join("vendor").join("predis").join("predis");
-    if target.join("autoload.php").exists() {
-        return Ok(());
-    }
-    let composer: Value = serde_json::from_str(&std::fs::read_to_string(home.join("composer.json"))?)
-        .map_err(|e| Error::msg(format!("phpRedisAdmin's composer.json: {e}")))?;
-    let predis = composer["require"]["predis/predis"].as_str().unwrap_or("v2.4.1").trim_start_matches(['^', '~', '=']);
-    let tag = if predis.starts_with('v') { predis.to_string() } else { format!("v{predis}") };
-    let bytes = client
-        .get(format!("https://github.com/predis/predis/archive/refs/tags/{tag}.zip"))
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(http)?
-        .bytes()
-        .await
-        .map_err(http)?;
-    let scratch = layout.tmp().join(format!("predis-{tag}.extract"));
-    let _ = std::fs::remove_dir_all(&scratch);
-    zip::ZipArchive::new(std::io::Cursor::new(bytes))
-        .and_then(|mut z| z.extract(&scratch))
-        .map_err(|e| Error::msg(format!("could not extract Predis: {e}")))?;
-    let root = find_root(&scratch, Path::new("autoload.php"), 2).ok_or_else(|| Error::msg("the Predis archive has no autoload.php"))?;
-    std::fs::create_dir_all(target.parent().unwrap())?;
-    std::fs::rename(root, &target)?;
-    let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::write(home.join("vendor").join("autoload.php"), "<?php\n// Written by LampRabit in place of Composer's autoloader.\nrequire __DIR__ . '/predis/predis/autoload.php';\n")?;
-    Ok(())
-}
-
 /// Composer used to live directly in `bin/composer/composer.phar`; moves it into a
 /// version folder like every other runtime. The version is read from the phar itself.
 pub fn migrate_flat_composer(layout: &Layout) {
@@ -658,28 +623,6 @@ pub fn migrate_flat_composer(layout: &Layout) {
     }
     // Unreadable or a duplicate: a fresh copy is installed the next time it's needed.
     let _ = std::fs::remove_file(&flat);
-}
-
-/// LampRabit 0.1 ran Microsoft Garnet as Redis, with a private .NET runtime and (on
-/// Windows) a separate redis-cli. Real Redis replaced it everywhere, so those folders are
-/// deleted; Garnet's versions have no redis-server and already count as not installed.
-/// Returns whether Garnet was found, so the user can be told to install Redis again.
-pub fn remove_garnet(layout: &Layout) -> bool {
-    let bin = layout.root().join("bin");
-    let garnet: Vec<PathBuf> = std::fs::read_dir(bin.join("redis"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.join(exe("GarnetServer")).exists() && !p.join(Runtime::Redis.marker()).exists())
-        .collect();
-    for dir in &garnet {
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    for old in ["dotnet", "rediscli"] {
-        let _ = std::fs::remove_dir_all(bin.join(old));
-    }
-    !garnet.is_empty()
 }
 
 pub fn installed(layout: &Layout, runtime: Runtime) -> Vec<String> {
@@ -706,10 +649,11 @@ pub struct InstallProgress {
     pub total: Option<u64>,
 }
 
-/// Runtimes whose install continues after the download (npm, pip, rustup, Predis): the
-/// installer reports "setup" rather than "done", and the app reports done when it ends.
+/// Runtimes whose install continues after the download (their manifest's `install`: npm,
+/// pip, rustup, Predis): the installer reports "setup" rather than "done", and the app
+/// reports done when it ends.
 pub fn has_setup(runtime: Runtime) -> bool {
-    matches!(runtime, Runtime::Phpredisadmin) || crate::manifest::get(runtime.id()).is_some_and(|m| m.install.is_some())
+    crate::manifest::get(runtime.id()).is_some_and(|m| m.install.is_some())
 }
 
 /// Downloads `url` into `path`, hashing as it goes: (bytes, [SHA-256, SHA-512, MD5,
@@ -832,6 +776,28 @@ pub async fn install(app: &AppHandle, client: &reqwest::Client, layout: &Layout,
     if result.is_err() {
         progress("error", 0, None);
     }
+    result
+}
+
+/// Downloads one file for an install step (`install.fetch`), checks it against its SHA-256
+/// when there is one, and unpacks it into `dest`: the folder that holds `root`.
+pub async fn fetch_into(client: &reqwest::Client, layout: &Layout, url: &str, sha256: Option<&str>, archive: Archive, root: &Path, dest: &Path) -> Result<()> {
+    std::fs::create_dir_all(layout.tmp())?;
+    let name = url.rsplit('/').next().unwrap_or("download").to_string();
+    let file = layout.tmp().join(format!("{name}.fetch"));
+    let scratch = layout.tmp().join(format!("{name}.fetch-extract"));
+    let result = async {
+        let (_, digests) = fetch(client, url, &file, &name, Duration::from_secs(2), |_, _| {}).await?;
+        if let Some(expected) = sha256
+            && !digests[0].eq_ignore_ascii_case(expected) {
+                return Err(Error::msg(format!("checksum mismatch for {name}: the download doesn't match its published checksum")));
+            }
+        let (file, scratch, dest, root) = (file.clone(), scratch.clone(), dest.to_path_buf(), root.to_path_buf());
+        tokio::task::spawn_blocking(move || extract_into(&file, archive, &scratch, &dest, &root)).await.map_err(|e| Error::msg(e.to_string()))?
+    }
+    .await;
+    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_dir_all(&scratch);
     result
 }
 

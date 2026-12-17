@@ -39,6 +39,10 @@ pub struct Command {
     /// unquoted, or it's ignored and the program installs to its default folder).
     #[serde(default)]
     pub raw: Vec<Arg>,
+    /// Windows: run with administrator rights (the user approves it); an installer that
+    /// writes to Program Files or the system PATH (nvm-windows) refuses to run otherwise.
+    #[serde(default)]
+    pub elevated: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -47,7 +51,15 @@ pub struct Install {
     /// Removed first, so an interrupted earlier install can't pass for a finished one.
     #[serde(default)]
     pub clean: Vec<String>,
+    /// Downloads into the install, before `run` (phpRedisAdmin's Predis, which Composer
+    /// would otherwise fetch).
+    #[serde(default)]
+    pub fetch: Vec<Fetch>,
+    #[serde(default)]
     pub run: Vec<Command>,
+    /// Files written after `run` (a two-line autoloader in place of Composer's).
+    #[serde(default)]
+    pub write: Vec<WriteFile>,
     /// Paths that must exist afterwards (`on` picks per platform): an installer can exit 0
     /// without having installed anything.
     #[serde(default)]
@@ -55,6 +67,30 @@ pub struct Install {
     /// Removed once everything worked: an installer that has done its job.
     #[serde(default)]
     pub remove: Vec<String>,
+}
+
+/// One download for an install step: checked, unpacked and moved into place.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fetch {
+    /// An https:// address; `{{json:<file>:<key>}}` reads a value from the install's files.
+    pub url: String,
+    /// Its SHA-256, or `none` when the publisher gives none (LampRabit's own manifests
+    /// only; HTTPS covers the download).
+    pub sha256: String,
+    pub archive: crate::runtimes::Archive,
+    /// A file inside it: the folder holding it is what's kept (archives wrap their
+    /// content in a folder named after the release). For `archive: file`, the file's name.
+    pub root: String,
+    /// Where it goes, inside the install (`{{home}}/vendor/predis/predis`).
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriteFile {
+    pub path: String,
+    pub content: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -219,7 +255,7 @@ pub async fn after_start(m: &Manifest, settings: &Settings, layout: &Layout) -> 
 /// The `install` steps for a version just unpacked, with its needs (`{{needs.<id>.bin}}`)
 /// filled in. Afterwards the `binary` marker is written, which makes the install count; a
 /// failure removes the folder so nothing half-installed stays.
-pub async fn install(m: &Manifest, settings: &Settings, layout: &Layout, version: &str, needs: &[(String, String)]) -> Result<()> {
+pub async fn install(client: &reqwest::Client, m: &Manifest, settings: &Settings, layout: &Layout, version: &str, needs: &[(String, String)]) -> Result<()> {
     let Some(steps) = &m.install else { return Ok(()) };
     let mut ctx = Ctx::at(m, settings, layout, version);
     for (k, v) in needs {
@@ -231,7 +267,20 @@ pub async fn install(m: &Manifest, settings: &Settings, layout: &Layout, version
             let p = PathBuf::from(ctx.render(path)?);
             let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
         }
+        for f in &steps.fetch {
+            let url = ctx.render(&f.url)?;
+            let to = PathBuf::from(ctx.render(&f.to)?);
+            let sha256 = (f.sha256 != "none").then_some(f.sha256.as_str());
+            crate::runtimes::fetch_into(client, layout, &url, sha256, f.archive, Path::new(&f.root), &to).await?;
+        }
         run_all(&ctx, &steps.run, &env(m, &ctx)?).await?;
+        for w in &steps.write {
+            let path = PathBuf::from(ctx.render(&w.path)?);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&path, ctx.render(&w.content)?)?;
+        }
         for path in ctx.args(&steps.expect)? {
             if !PathBuf::from(&path).exists() {
                 return Err(Error::msg(format!("it finished without creating {path}")));
@@ -253,6 +302,22 @@ pub async fn install(m: &Manifest, settings: &Settings, layout: &Layout, version
         return Err(Error::msg(format!("Setting up {} failed: {e}", m.name)));
     }
     result
+}
+
+/// Windows: runs a program with administrator rights through PowerShell's `-Verb RunAs`,
+/// which shows the system's approval prompt, and waits for it.
+async fn elevated(program: &str, args: &[String]) -> Result<()> {
+    let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let list = if args.is_empty() { String::new() } else { format!(" -ArgumentList {}", args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(",")) };
+    let launcher = format!("try {{ $p = Start-Process -FilePath {}{list} -Verb RunAs -Wait -PassThru; exit $p.ExitCode }} catch {{ exit 1223 }}", quote(program));
+    let mut cmd = tokio::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &launcher]);
+    crate::procgroup::prepare(&mut cmd);
+    match cmd.status().await?.code() {
+        Some(0) => Ok(()),
+        Some(1223) => Err(Error::msg("it was cancelled at the administrator prompt")),
+        code => Err(Error::msg(format!("it exited with code {}", code.unwrap_or(-1)))),
+    }
 }
 
 /// The `once` commands whose marker is missing (and whose `if` holds). They don't stop the
@@ -290,6 +355,10 @@ async fn run_all(ctx: &Ctx<'_>, commands: &[Command], env: &[(String, String)]) 
             Some(cwd) => PathBuf::from(ctx.render(cwd)?),
             None => ctx.home(),
         };
+        if c.elevated && cfg!(windows) {
+            elevated(&program, &ctx.args(&c.args)?).await?;
+            continue;
+        }
         let (ok, text) = output(&program, &ctx.args(&c.args)?, &ctx.args(&c.raw)?, &cwd, &env).await?;
         if !ok {
             return Err(Error::msg(text.trim().lines().last().unwrap_or("it failed").to_string()));

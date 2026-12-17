@@ -1,0 +1,61 @@
+schema: 1
+id: nvm
+kind: manager
+name: NVM
+category: languages
+blurb: Node.js version manager
+origin:
+  - { value: "nvm-windows from GitHub (checksum checked). Its installer asks for administrator approval and adds itself to the system PATH", on: [windows] }
+  - { value: "nvm-sh's install script from GitHub (HTTPS; it publishes no checksum), which adds nvm to your shell profile" }
+homepage: https://github.com/nvm-sh/nvm
+license: MIT
+
+# NVM installs itself system-wide with its own installer; LampRabit only runs it. An NVM
+# already on the computer is used as is (`external`).
+source:
+  - on: [windows]
+    github: coreybutler/nvm-windows
+    assets:
+      windows-x64: { file: "nvm-{version}-x64-setup.exe", archive: file }
+      windows-arm64: { file: "nvm-{version}-arm64-setup.exe", archive: file }
+    save_as: nvm-setup.exe
+  - github: nvm-sh/nvm
+    url: "https://raw.githubusercontent.com/nvm-sh/nvm/v{version}/install.sh"
+    assets:
+      unix: { file: install.sh, archive: file }
+    save_as: install.sh
+    checksum: none
+binary: installed.txt
+
+install:
+  run:
+    - program: "{{home}}/nvm-setup.exe"
+      args: [/VERYSILENT, /SUPPRESSMSGBOXES, /NORESTART, /SP-]
+      elevated: true
+      on: [windows]
+    - program: bash
+      args: ["{{home}}/install.sh"]
+      on: [macos, linux]
+  expect:
+    - { value: "{{env.NVM_HOME}}/nvm.exe", on: [windows] }
+  remove: ["{{home}}/nvm-setup.exe", "{{home}}/install.sh"]
+
+# Where an installed NVM is: nvm-windows' NVM_HOME (read from the registry too, where its
+# installer writes it), nvm-sh's NVM_DIR or ~/.nvm.
+external:
+  paths:
+    - { value: "{{env.NVM_HOME}}/nvm.exe", on: [windows] }
+    - { values: ["{{env.NVM_DIR}}/nvm.sh", "{{env.HOME}}/.nvm/nvm.sh"], on: [macos, linux] }
+
+# How LampRabit runs it. nvm-sh is a shell function: bash loads nvm.sh, then runs nvm with
+# the arguments given.
+commands:
+  - name: nvm
+    program:
+      - { value: "{{external}}", on: [windows] }
+      - { value: bash }
+    args:
+      - { values: ["-c", "export NVM_DIR=\"${1%/nvm.sh}\"; . \"$1\"; shift; nvm \"$@\"", nvm, "{{external}}"], on: [macos, linux] }
+    env:
+      NVM_HOME: { value: "{{env.NVM_HOME}}", on: [windows] }
+      NVM_SYMLINK: { value: "{{env.NVM_SYMLINK}}", on: [windows] }

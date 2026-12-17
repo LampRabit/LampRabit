@@ -248,7 +248,10 @@
           "httpd",
           "htaccess"
         ],
-        "docs": "https://httpd.apache.org/docs/2.4/"
+        "docs": "https://httpd.apache.org/docs/2.4/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "nginx",
@@ -266,7 +269,10 @@
           "web server",
           "reverse proxy"
         ],
-        "docs": "https://nginx.org/en/docs/"
+        "docs": "https://nginx.org/en/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "php",
@@ -289,7 +295,10 @@
           "php-fpm",
           "extensions"
         ],
-        "docs": "https://www.php.net/docs.php"
+        "docs": "https://www.php.net/docs.php",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "mariadb",
@@ -319,7 +328,10 @@
           "sql",
           "database"
         ],
-        "docs": "https://mariadb.com/kb/en/documentation/"
+        "docs": "https://mariadb.com/kb/en/documentation/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "mailpit",
@@ -352,7 +364,10 @@
           "smtp",
           "inbox"
         ],
-        "docs": "https://mailpit.axllent.org/docs/"
+        "docs": "https://mailpit.axllent.org/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "adminer",
@@ -375,7 +390,26 @@
           "sqlite",
           "database"
         ],
-        "docs": null
+        "docs": null,
+        "tool": true,
+        "storage": false,
+        "opens": [
+          {
+            "service": "mariadb",
+            "path": "?server=127.0.0.1:{port}&username=root",
+            "database": "&db={db}"
+          },
+          {
+            "service": "mysql",
+            "path": "?server=127.0.0.1:{port}&username=root",
+            "database": "&db={db}"
+          },
+          {
+            "service": "postgres",
+            "path": "?pgsql=127.0.0.1:{port}&username=root&db=postgres",
+            "database": null
+          }
+        ]
       },
       {
         "id": "phpmyadmin",
@@ -396,13 +430,27 @@
           "mariadb",
           "database"
         ],
-        "docs": null
+        "docs": null,
+        "tool": true,
+        "storage": false,
+        "opens": [
+          {
+            "service": "mariadb",
+            "path": "?server={index}",
+            "database": "&db={db}"
+          },
+          {
+            "service": "mysql",
+            "path": "?server={index}",
+            "database": "&db={db}"
+          }
+        ]
       },
       {
         "id": "ngrok",
         "label": "Ngrok",
         "blurb": "Public tunnels",
-        "source": "Share sites on a public URL (free account needed)",
+        "source": "ngrok's versioned builds from its release archive (SHA-256 checked). Shares sites on a public URL; a free ngrok account is needed",
         "unavailable": null,
         "needs": [],
         "suggests": [],
@@ -410,8 +458,15 @@
         "local": false,
         "uiPort": null,
         "open": null,
-        "keywords": [],
-        "docs": null
+        "keywords": [
+          "share",
+          "tunnel",
+          "public url"
+        ],
+        "docs": "https://ngrok.com/docs/agent/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "cloudflared",
@@ -430,7 +485,10 @@
           "tunnel",
           "public url"
         ],
-        "docs": null
+        "docs": null,
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "redis",
@@ -460,7 +518,10 @@
           "session",
           "key value"
         ],
-        "docs": "https://redis.io/docs/latest/"
+        "docs": "https://redis.io/docs/latest/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "composer",
@@ -481,7 +542,10 @@
           "packages",
           "vendor"
         ],
-        "docs": "https://getcomposer.org/doc/"
+        "docs": "https://getcomposer.org/doc/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "mysql",
@@ -510,7 +574,10 @@
           "sql",
           "database"
         ],
-        "docs": "https://dev.mysql.com/doc/"
+        "docs": "https://dev.mysql.com/doc/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "phpredisadmin",
@@ -532,7 +599,16 @@
           "keys",
           "cache"
         ],
-        "docs": null
+        "docs": null,
+        "tool": true,
+        "storage": false,
+        "opens": [
+          {
+            "service": "redis",
+            "path": "",
+            "database": null
+          }
+        ]
       },
       {
         "id": "memcached",
@@ -557,7 +633,10 @@
           "cache",
           "session"
         ],
-        "docs": "https://github.com/memcached/memcached/wiki"
+        "docs": "https://github.com/memcached/memcached/wiki",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "caddy",
@@ -575,7 +654,10 @@
           "web server",
           "caddyfile"
         ],
-        "docs": "https://caddyserver.com/docs/"
+        "docs": "https://caddyserver.com/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "java",
@@ -595,7 +677,10 @@
           "temurin",
           "openjdk"
         ],
-        "docs": "https://adoptium.net/docs/"
+        "docs": "https://adoptium.net/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "tomcat",
@@ -629,7 +714,10 @@
           "servlet",
           "jakarta"
         ],
-        "docs": "https://tomcat.apache.org/"
+        "docs": "https://tomcat.apache.org/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "frankenphp",
@@ -648,7 +736,10 @@
           "php",
           "worker mode"
         ],
-        "docs": "https://frankenphp.dev/docs/"
+        "docs": "https://frankenphp.dev/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "postgres",
@@ -679,7 +770,10 @@
           "sql",
           "database"
         ],
-        "docs": "https://www.postgresql.org/docs/"
+        "docs": "https://www.postgresql.org/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "python",
@@ -700,7 +794,10 @@
           "flask",
           "fastapi"
         ],
-        "docs": "https://docs.python.org/3/"
+        "docs": "https://docs.python.org/3/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "phppgadmin",
@@ -722,7 +819,16 @@
           "postgres",
           "database"
         ],
-        "docs": null
+        "docs": null,
+        "tool": true,
+        "storage": false,
+        "opens": [
+          {
+            "service": "postgres",
+            "path": "",
+            "database": null
+          }
+        ]
       },
       {
         "id": "pgadmin",
@@ -752,7 +858,16 @@
           "admin",
           "gui"
         ],
-        "docs": "https://www.pgadmin.org/docs/"
+        "docs": "https://www.pgadmin.org/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": [
+          {
+            "service": "postgres",
+            "path": "",
+            "database": null
+          }
+        ]
       },
       {
         "id": "mongodb",
@@ -783,7 +898,10 @@
           "document",
           "database"
         ],
-        "docs": "https://www.mongodb.com/docs/manual/"
+        "docs": "https://www.mongodb.com/docs/manual/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "mongosh",
@@ -803,7 +921,10 @@
           "mongodb",
           "shell"
         ],
-        "docs": null
+        "docs": null,
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "mongotools",
@@ -825,7 +946,10 @@
           "mongorestore",
           "backup"
         ],
-        "docs": null
+        "docs": null,
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "compass",
@@ -846,7 +970,10 @@
           "gui",
           "client"
         ],
-        "docs": null
+        "docs": null,
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "sqlite",
@@ -865,7 +992,10 @@
           "database",
           "file"
         ],
-        "docs": "https://www.sqlite.org/cli.html"
+        "docs": "https://www.sqlite.org/cli.html",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "clickhouse",
@@ -902,7 +1032,10 @@
           "sql",
           "database"
         ],
-        "docs": "https://clickhouse.com/docs"
+        "docs": "https://clickhouse.com/docs",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "neo4j",
@@ -936,7 +1069,10 @@
           "cypher",
           "database"
         ],
-        "docs": "https://neo4j.com/docs/"
+        "docs": "https://neo4j.com/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "meilisearch",
@@ -965,7 +1101,10 @@
           "search",
           "full text"
         ],
-        "docs": "https://www.meilisearch.com/docs"
+        "docs": "https://www.meilisearch.com/docs",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "typesense",
@@ -990,7 +1129,10 @@
           "search",
           "full text"
         ],
-        "docs": "https://typesense.org/docs/"
+        "docs": "https://typesense.org/docs/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "rustfs",
@@ -1027,7 +1169,10 @@
           "object storage",
           "files"
         ],
-        "docs": "https://docs.rustfs.com/"
+        "docs": "https://docs.rustfs.com/",
+        "tool": false,
+        "storage": true,
+        "opens": []
       },
       {
         "id": "ollama",
@@ -1054,7 +1199,10 @@
           "models",
           "chat"
         ],
-        "docs": "https://docs.ollama.com/"
+        "docs": "https://docs.ollama.com/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "minio",
@@ -1091,7 +1239,10 @@
           "object storage",
           "files"
         ],
-        "docs": "https://min.io/docs/minio/linux/index.html"
+        "docs": "https://min.io/docs/minio/linux/index.html",
+        "tool": false,
+        "storage": true,
+        "opens": []
       },
       {
         "id": "elasticsearch",
@@ -1123,7 +1274,10 @@
           "full text",
           "elastic"
         ],
-        "docs": "https://www.elastic.co/docs"
+        "docs": "https://www.elastic.co/docs",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "opensearch",
@@ -1154,7 +1308,10 @@
           "search",
           "full text"
         ],
-        "docs": "https://docs.opensearch.org/"
+        "docs": "https://docs.opensearch.org/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "n8n",
@@ -1182,7 +1339,10 @@
           "workflow",
           "ai"
         ],
-        "docs": "https://docs.n8n.io/"
+        "docs": "https://docs.n8n.io/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "rabbitmq",
@@ -1221,7 +1381,10 @@
           "message broker",
           "jobs"
         ],
-        "docs": "https://www.rabbitmq.com/docs"
+        "docs": "https://www.rabbitmq.com/docs",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "erlang",
@@ -1239,7 +1402,10 @@
           "otp",
           "rabbitmq"
         ],
-        "docs": null
+        "docs": null,
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "go",
@@ -1256,7 +1422,10 @@
         "keywords": [
           "golang"
         ],
-        "docs": "https://go.dev/doc/"
+        "docs": "https://go.dev/doc/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "rust",
@@ -1275,7 +1444,10 @@
           "rustup",
           "rustc"
         ],
-        "docs": "https://doc.rust-lang.org/"
+        "docs": "https://doc.rust-lang.org/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "maven",
@@ -1296,7 +1468,10 @@
           "mvn",
           "build"
         ],
-        "docs": "https://maven.apache.org/guides/"
+        "docs": "https://maven.apache.org/guides/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "gradle",
@@ -1317,7 +1492,10 @@
           "kotlin",
           "build"
         ],
-        "docs": "https://docs.gradle.org/current/userguide/userguide.html"
+        "docs": "https://docs.gradle.org/current/userguide/userguide.html",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "git",
@@ -1337,7 +1515,10 @@
           "clone",
           "mingit"
         ],
-        "docs": "https://git-scm.com/doc"
+        "docs": "https://git-scm.com/doc",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "bun",
@@ -1357,7 +1538,10 @@
           "npm",
           "bunx"
         ],
-        "docs": "https://bun.sh/docs"
+        "docs": "https://bun.sh/docs",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "deno",
@@ -1375,7 +1559,10 @@
           "javascript",
           "typescript"
         ],
-        "docs": "https://docs.deno.com"
+        "docs": "https://docs.deno.com",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "uv",
@@ -1395,7 +1582,10 @@
           "uvx",
           "venv"
         ],
-        "docs": "https://docs.astral.sh/uv/"
+        "docs": "https://docs.astral.sh/uv/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "conda",
@@ -1415,7 +1605,10 @@
           "mamba",
           "environment"
         ],
-        "docs": "https://docs.conda.io/"
+        "docs": "https://docs.conda.io/",
+        "tool": false,
+        "storage": false,
+        "opens": []
       },
       {
         "id": "karotx",
@@ -1445,7 +1638,36 @@
           "mongodb",
           "redis"
         ],
-        "docs": null
+        "docs": null,
+        "tool": false,
+        "storage": false,
+        "opens": [
+          {
+            "service": "mariadb",
+            "path": "",
+            "database": null
+          },
+          {
+            "service": "mysql",
+            "path": "",
+            "database": null
+          },
+          {
+            "service": "postgres",
+            "path": "",
+            "database": null
+          },
+          {
+            "service": "mongodb",
+            "path": "",
+            "database": null
+          },
+          {
+            "service": "redis",
+            "path": "",
+            "database": null
+          }
+        ]
       },
       {
         "id": "laravel-cli",
@@ -1467,9 +1689,77 @@
           "artisan",
           "installer"
         ],
-        "docs": "https://github.com/laravel/cli-releases"
+        "docs": "https://github.com/laravel/cli-releases",
+        "tool": false,
+        "storage": false,
+        "opens": []
       }
-    ]
+    ],
+    "recommended": {
+      "ai": [
+        "ollama",
+        "n8n"
+      ],
+      "go": [
+        "apache",
+        "go",
+        "rust",
+        "postgres",
+        "redis",
+        "karotx",
+        "git"
+      ],
+      "java": [
+        "apache",
+        "tomcat",
+        "java",
+        "maven",
+        "postgres",
+        "karotx",
+        "git"
+      ],
+      "javascript": [
+        "apache",
+        "node",
+        "git"
+      ],
+      "laravel": [
+        "apache",
+        "php",
+        "node",
+        "composer",
+        "mariadb",
+        "redis",
+        "karotx",
+        "mailpit",
+        "git"
+      ],
+      "php": [
+        "apache",
+        "php",
+        "composer",
+        "mariadb",
+        "karotx",
+        "mailpit",
+        "git"
+      ],
+      "python": [
+        "apache",
+        "python",
+        "postgres",
+        "redis",
+        "karotx",
+        "git"
+      ],
+      "wordpress": [
+        "apache",
+        "php",
+        "mariadb",
+        "karotx",
+        "mailpit",
+        "git"
+      ]
+    }
   },
   "templates": [
     {

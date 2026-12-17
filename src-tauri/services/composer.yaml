@@ -28,3 +28,5 @@ binary: composer.phar
 needs:
   - { runtime: php, min: "5.3.2", until: "2.3", why: Composer runs on PHP }
   - { runtime: php, min: "7.2.5", since: "2.3", why: Composer runs on PHP }
+# The setup guide's stacks that install it.
+recommended: [php, laravel]

@@ -129,9 +129,28 @@ pub fn check(current: &Path, target: &Path) -> MoveCheck {
     let names = folders();
     let size: u64 = names.iter().map(|n| size_of(&current.join(n))).sum();
     let mut out = MoveCheck { problems: Vec::new(), size, free: None, same_drive: false, file_system: None, warnings: Vec::new() };
-    // conda writes its own folder into its scripts and environments; it can't be moved.
-    if !crate::runtimes::installed(&crate::layout::Layout::new(current.to_path_buf()), crate::runtimes::Runtime::Conda).is_empty() {
-        out.warnings.push("conda (Miniforge) can't be moved with the folder: its environments name their own location. Remove and reinstall conda on the Services page after moving, then recreate its environments.".into());
+    // Installs that record their own location say so in their service file (`moving:`):
+    // conda can't be moved, and can't live under a path with spaces at all.
+    let layout = crate::layout::Layout::new(current.to_path_buf());
+    let spaces = target.to_string_lossy().contains(' ');
+    for m in crate::manifest::built_ins().iter().chain(crate::manifest::extras()) {
+        let Some(moving) = &m.moving else { continue };
+        let Some(runtime) = crate::runtimes::Runtime::from_id(&m.id) else { continue };
+        if crate::runtimes::installed(&layout, runtime).is_empty() {
+            continue;
+        }
+        if let Some(why) = moving.no_spaces.as_ref().filter(|_| spaces) {
+            problems.push(why.clone());
+        }
+        out.warnings.extend(moving.warn.clone());
+    }
+    // On Windows a virtual environment's commands (.venv\Scripts\pip.exe, flask.exe) are
+    // launchers with the old path built in; pyvenv.cfg is fixed after the move, they aren't.
+    if cfg!(windows) && !windows_venvs(&current.join("www")).is_empty() {
+        out.warnings.push(format!(
+            "Python projects' virtual environments ({}) move, but their command launchers (pip.exe, flask.exe…) keep the old path. Use python -m pip, or recreate the environment after moving.",
+            windows_venvs(&current.join("www")).join(", ")
+        ));
     }
     if !target.is_absolute() {
         out.problems.push("Choose a full path, for example D:\\LampRabit or /home/you/LampRabit.".into());
@@ -212,6 +231,19 @@ pub fn check(current: &Path, target: &Path) -> MoveCheck {
         let _ = std::fs::remove_dir(target);
     }
     out.problems = problems;
+    out
+}
+
+/// Projects in `www` with a Windows virtual environment (`.venv` or `venv` with Scripts\).
+fn windows_venvs(www: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(www)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| ["venv", ".venv"].iter().any(|v| e.path().join(v).join("Scripts").is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    out.sort();
     out
 }
 
@@ -402,6 +434,17 @@ mod tests {
         assert!(check(&current, &taken).problems.iter().any(|p| p.contains("www")), "clashing folders");
         let fresh = check(&current, &base.join("fresh"));
         assert_eq!(fresh.size, 5);
+        assert!(fresh.warnings.is_empty() && fresh.problems.is_empty(), "{:?} {:?}", fresh.warnings, fresh.problems);
+        // An installed conda: a warning, and a path with spaces is refused.
+        let conda = current.join("bin").join("conda").join("25.11.0-1");
+        std::fs::create_dir_all(&conda).unwrap();
+        let marker = conda.join(crate::runtimes::Runtime::Conda.marker());
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(marker, "").unwrap();
+        assert!(!crate::runtimes::installed(&crate::layout::Layout::new(current.clone()), crate::runtimes::Runtime::Conda).is_empty());
+        assert!(check(&current, &base.join("fresh")).warnings.iter().any(|w| w.contains("conda")));
+        assert!(check(&current, &base.join("with space")).problems.iter().any(|p| p.contains("spaces")));
+        assert!(check(&current, &base.join("fresh")).problems.is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 

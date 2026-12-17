@@ -74,3 +74,5 @@ keywords: [java, servlet, jakarta]
 docs: https://tomcat.apache.org/
 config_files:
   - { path: "{{etc}}/conf/server.xml" }
+# The setup guide's stacks that install it.
+recommended: [java]

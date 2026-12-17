@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { api, type InstalledRuntime, type Runtime } from "../lib/api";
 import { labelFor, useCatalog } from "../lib/catalog";
 import { notifyError } from "../lib/store";
-import { DB_CLIENTS, databasesOf, dbTools, isDbKind, preferredTool, type DbKind } from "../lib/tools";
+import { clientsOf, databasesOf, dbTools, isDbKind, preferredTool, type DbKind } from "../lib/tools";
 import { tileFor } from "./runtimes";
 import { Card, Switch } from "./ui";
 
@@ -29,7 +29,7 @@ export default function DbClientPanel({ runtime, installed, onSelect }: { runtim
       <Card className="mt-4 overflow-hidden">
         <Header title="Opens in" hint={`The app ${labelFor(catalog.data, runtime)}'s Open button uses on Home, and for projects' databases`} />
         <ul className="flex flex-wrap gap-2 px-5 py-3" role="radiogroup" aria-label={`Open ${labelFor(catalog.data, runtime)} in`}>
-          {DB_CLIENTS[runtime].map((tool) => {
+          {clientsOf(runtime).map((tool) => {
             const ready = has(tool);
             const picked = ready && now === tool;
             return (

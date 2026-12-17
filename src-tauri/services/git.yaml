@@ -20,3 +20,5 @@ source:
     windows-x64: { file: "MinGit-{version}-64-bit.zip", archive: zip }
     windows-arm64: { file: "MinGit-{version}-arm64.zip", archive: zip }
 binary: cmd/git.exe
+# The setup guide's stacks that install it.
+recommended: [php, laravel, wordpress, javascript, python, java, go]

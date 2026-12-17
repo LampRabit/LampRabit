@@ -118,3 +118,5 @@ binding:
           define('WP_REDIS_HOST', '127.0.0.1');
           define('WP_REDIS_PORT', {{port.redis}});
           define('WP_REDIS_PREFIX', '{{project}}');
+# The setup guide's stacks that install it.
+recommended: [laravel, python, go]

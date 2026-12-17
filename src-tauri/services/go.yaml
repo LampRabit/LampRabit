@@ -31,3 +31,5 @@ vars:
     - { value: amd64, on: [x64] }
     - { value: arm64, on: [arm64] }
 binary: "bin/go{{exe}}"
+# The setup guide's stacks that install it.
+recommended: [go]

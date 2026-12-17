@@ -32,3 +32,5 @@ vars:
     - { value: x64, on: [x64] }
     - { value: aarch64, on: [arm64] }
 binary: "bin/java{{exe}}"
+# The setup guide's stacks that install it.
+recommended: [java]

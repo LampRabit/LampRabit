@@ -160,26 +160,20 @@ pub(crate) async fn install_runtime(app: AppHandle, state: State<'_, AppState>, 
         runtimes::install(&app, &state.http, &layout, &release).await?;
         // Some runtimes need a setup step after the download; the install isn't finished
         // (and the version isn't used) until it is.
-        let setup = match release.runtime {
-            Runtime::Phpredisadmin => {
-                logs::system(&app, logs::Level::Info, "Adding Predis, phpRedisAdmin's Redis client");
-                runtimes::add_predis(&state.http, &layout, &release.version).await
-            }
-            // A service's own install steps (its manifest's `install`).
-            _ => match manifest::get(release.runtime.id()).filter(|m| m.install.is_some()) {
-                Some(m) => {
-                    logs::system(&app, logs::Level::Info, format!("Setting up {} (a few minutes)", m.name));
-                    let settings = state.snapshot().await.0;
-                    match services::need_values(m, &settings, &layout, Some(&release.version)) {
-                        Ok(needs) => crate::setup::install(m, &settings, &layout, &release.version, &needs).await,
-                        Err(e) => {
-                            let _ = std::fs::remove_dir_all(layout.bin(release.runtime.id(), &release.version));
-                            Err(e)
-                        }
+        // A service's own install steps (its manifest's `install`).
+        let setup = match manifest::get(release.runtime.id()).filter(|m| m.install.is_some()) {
+            Some(m) => {
+                logs::system(&app, logs::Level::Info, format!("Setting up {}", m.name));
+                let settings = state.snapshot().await.0;
+                match services::need_values(m, &settings, &layout, Some(&release.version)) {
+                    Ok(needs) => crate::setup::install(&state.http, m, &settings, &layout, &release.version, &needs).await,
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(layout.bin(release.runtime.id(), &release.version));
+                        Err(e)
                     }
                 }
-                None => Ok(()),
-            },
+            }
+            None => Ok(()),
         };
         if runtimes::has_setup(release.runtime) {
             let stage = if setup.is_ok() { "done" } else { "error" };
@@ -221,8 +215,8 @@ pub(crate) async fn install_runtime(app: AppHandle, state: State<'_, AppState>, 
 }
 
 pub(crate) fn is_tool(runtime: Runtime) -> bool {
-    // The PHP tools, and services with a web interface (their manifest's `ui`).
-    matches!(runtime, Runtime::Adminer | Runtime::Phpmyadmin | Runtime::Phpredisadmin | Runtime::Phppgadmin) || manifest::get(runtime.id()).is_some_and(|m| m.ui.is_some())
+    // The web tools (`kind: tool`), and services with a web interface (their manifest's `ui`).
+    manifest::get(runtime.id()).is_some_and(|m| m.kind == manifest::Kind::Tool || m.ui.is_some())
 }
 
 #[tauri::command]
@@ -230,7 +224,8 @@ pub(crate) async fn remove_runtime(app: AppHandle, state: State<'_, AppState>, r
     let (settings, layout) = state.snapshot().await;
     let was_active = settings.versions.get(runtime.id()) == Some(&version);
     // Web tools are just files served by Apache, which restarts below instead of blocking.
-    if was_active && !matches!(runtime, Runtime::Adminer | Runtime::Phpmyadmin | Runtime::Phpredisadmin | Runtime::Phppgadmin) {
+    let web_tool = manifest::get(runtime.id()).is_some_and(|m| m.kind == manifest::Kind::Tool);
+    if was_active && !web_tool {
         for kind in dependents(runtime) {
             if state.supervisor.is_running(kind).await {
                 return Err(Error::msg(format!("Stop {} before removing the version it is using", kind.label())));

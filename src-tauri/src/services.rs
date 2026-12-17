@@ -680,9 +680,7 @@ pub async fn sync_hosts(app: &AppHandle, settings: &Settings, layout: &Layout, s
 /// may be running from a terminal are left alone. Returns what was stopped.
 pub fn reap_orphans(layout: &Layout) -> Vec<String> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    const SERVERS: &[&str] = &["httpd", "nginx", "caddy", "frankenphp", "postgres", "mongod", "clickhouse", "meilisearch", "typesense-server", "rustfs", "ollama", "minio", "epmd", "erl", "beam.smp", "mariadbd", "mysqld", "php-fpm", "php-cgi", "mailpit", "redis-server", "memcached",
-        // Redis before 0.2, so one left running is stopped before its folder is removed.
-        "GarnetServer"];
+    const SERVERS: &[&str] = &["httpd", "nginx", "caddy", "frankenphp", "postgres", "mongod", "clickhouse", "meilisearch", "typesense-server", "rustfs", "ollama", "minio", "epmd", "erl", "beam.smp", "mariadbd", "mysqld", "php-fpm", "php-cgi", "mailpit", "redis-server", "memcached"];
     let bin = layout.root().join("bin");
     let mut system = System::new();
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always).with_cmd(UpdateKind::Always));

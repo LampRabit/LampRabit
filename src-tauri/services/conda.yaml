@@ -50,3 +50,8 @@ install:
     - { value: "{{home}}/conda/Scripts/conda.exe", on: [windows] }
     - { value: "{{home}}/conda/bin/conda", on: [unix] }
   remove: ["{{home}}/Miniforge3.exe", "{{home}}/Miniforge3.sh"]
+# Moving the LampRabit folder: conda writes its own location into its scripts and
+# environments, and Miniforge refuses a folder whose path has spaces.
+moving:
+  warn: "conda (Miniforge) can't be moved with the folder: its environments name their own location. Remove and reinstall conda on the Services page after moving, then recreate its environments."
+  no_spaces: "conda (Miniforge) can't live in a folder whose path has spaces, so it couldn't be reinstalled there. Choose a path without spaces, or remove conda on the Services page first."

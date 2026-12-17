@@ -9,6 +9,10 @@
 5. "few of the apps doesn't actually have the config files or they are user installed, so at that time managing them from here LampRabit doesn't allow them. Instead don't show the options which isn't available to do. Like currently Ollama is system installed and LampRabit doesn't allowed to edit it's config, so either provide option to update that else, remove that option from the ollama service's context menu"
 6. "Make sure this is dynamic context menu and not only for ollama"
 7. "ngrok is currently hardcorded and I verify that the ngrok's stable build provide the checksum to verify the signature. can you make it similar embeded to the service.yaml file ? If any challenge or technical difficulties let me know"
+8. "Any other service left hardcoded yet ?" (answered with a list: Predis, web-tool lists, RustFS/MinIO storage, Ollama/Python shims, Node/NVM)
+9. "1. Add the phpRedisAdmin's install step into the it's corresponding service file. 2. Add the web tools into the services file too. Also keep recommended services and other install requirements into the service file too. 3. Yes, add the RustFs and MinIO's required things into the service folder. 4. Do for the ollama and python too to keep things in shims. 5. Can we do something like, download the nvm or detect the system installed keep a service file which tells that also keep the version installation as command based by keeping a type in the source key and everytime someone ask to change the version or install it . it uses the nvm's command to install it through or something similar idea for this one."
+
+10. (2026-12-17) "Remove Garnet install. Add conda or any other dependency check before moving lamprabit folder."
 
 ## Findings (1)
 
@@ -45,6 +49,22 @@ Not done, worth asking: projects living in the WSL filesystem (`\\wsl$`) can't b
 
 `services/ngrok.yaml` (kind `cli`, `page` source with `text: true` over the release archive, SHA-256 per file); `ngrok_releases`, the catalog's ngrok fallback and the `marker` special case removed from Rust; ngrok in the update check and in `smoke.yml`. Test `ngrok_versions_and_sha256_from_its_archive`; `live_manifest_catalogs` gives `ngrok 3.39.15 [sha256]`; a throwaway live test downloaded, checked, extracted and ran `ngrok version 3.39.15` (then removed). Decision reversal recorded in `services-manifests.md`, phase 27 plan, status, download sources, pitfalls.
 
+## Built (9)
+
+Format additions (all in `docs/services.md`): `install.fetch` (download, optional SHA-256 or `none` for own manifests, unpack into the install) and `install.write`; `elevated: true` on a set-up step (Windows, UAC); `{{json:<file>:<key>}}`, `|version`, `{{external}}`; `commands` allowed on services, with `projects: true` (version files) and `if: installed.<id>`/`{{external}}` cases; `opens:` and `recommended:`; `kind: manager` and `source.manager` (own manifests only; `manifest::MANAGED`, `manifest::managed()`, not in the catalog's runtimes).
+
+1. `phpredisadmin.yaml` fetches Predis at the version its `composer.json` pins (v2.4.1 for 1.29.0) and writes the autoloader; `runtimes::add_predis` is gone. Test `predis_comes_at_the_version_phpredisadmin_asks_for`; the archive's layout checked live.
+2. Web tools: `sites::tools()` serves every installed `kind: tool`; `dependents`, `is_tool`, Remove use the manifest kind; database clients come from `opens:` (`DB_CLIENTS` in `lib/tools.ts` replaced by `api.ts`'s `dbClients`, filled by `applyCatalog`), `start_behind` too; Home's shortcuts list every web tool with `opens` (phpPgAdmin appears there now). The setup guide's stacks come from `recommended:` (`Catalog.recommended`); titles and icons stay in `FirstRunDialog.tsx`. Catalog group lists by hand stay: they only set the order.
+3. RustFS/MinIO: `data: storage` drives the settings fingerprint and the Services page's storage folder (`RuntimeInfo.storage`).
+4. `ollama.yaml` and `python.yaml` declare their commands; `shims.rs` has one generic loop for every manifest's `commands` (the Ollama and Python code is gone).
+5. `services/nvm.yaml` (`kind: manager`: nvm-windows installer from GitHub with its digest, elevated; nvm-sh's install.sh, no checksum published; `external` finds an installed NVM; its `nvm` command) and `services/node.yaml` (`source.manager`: nodejs.org list, NVM's install/uninstall/use/list/current/version arguments). `node.rs` reads both; it keeps reading NVM's own files (version folders, settings.txt, symlink, default alias). Test `node_yaml_says_which_nvm_commands_to_run`.
+
+Not done: `install_nvm` wasn't run live this session (it needs a machine without NVM; the smoke test's "install NVM" step covers it); the catalog's group order lists.
+
+## Built (10)
+
+Garnet's start-up clean-up (`remove_garnet`, its warning, `GarnetServer` in `reap_orphans`) removed. Move check: new manifest key `moving: { warn, no_spaces }` (conda's file has both); `relocate::check` reads every installed manifest's, so conda's hardcoded warning is gone and a target with a space is refused while conda is installed; Windows project venvs warn. Checked what else records its location: Rust (env vars), n8n (relative npm shims), pgAdmin (`repair_venvs`) move fine. Test extended in `targets_inside_or_around_the_folder_are_refused`.
+
 ## State
 
-tsc, `npm test` (121), `npm run build`, `cargo test --lib` (197 + new) pass; screenshots checked in both themes. Uncommitted. Next: the user tries both in the app; ideally the friend runs the doctor on his project.
+tsc, `npm test` (121), `npm run build`, `cargo test --lib` (197 + new) pass; screenshots checked in both themes. Uncommitted. After 9: `cargo test --lib` (204), clippy (only older warnings), tsc, `npm test` (125), `npm run build` pass. Next: the user tries both in the app (Node install/switch, phpRedisAdmin install, Ollama's command); ideally the friend runs the doctor on his project.

@@ -57,4 +57,16 @@ external:
     - { value: "{{env.LOCALAPPDATA}}/Ollama/server.log", on: [windows] }
     - { value: "{{env.HOME}}/.ollama/logs/server.log", on: [macos] }
 keywords: [ai, llm, models, chat]
+# The ollama command talks to LampRabit's Ollama port: LampRabit's own copy, else the one
+# installed on the computer.
+commands:
+  - name: ollama
+    program:
+      - { value: "{{home}}/bin/ollama", on: [linux], if: installed.ollama }
+      - { value: "{{home}}/ollama{{exe}}", if: installed.ollama }
+      - { value: "{{external}}" }
+    env:
+      OLLAMA_HOST: "127.0.0.1:{{port.api}}"
 docs: https://docs.ollama.com/
+# The setup guide's stacks that install it.
+recommended: [ai]

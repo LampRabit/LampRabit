@@ -48,6 +48,12 @@ pub struct RuntimeInfo {
     /// Other words it's found by, and its documentation.
     pub keywords: Vec<&'static str>,
     pub docs: Option<&'static str>,
+    /// A web tool (`kind: tool`): PHP pages served under its own .test domain.
+    pub tool: bool,
+    /// Its data folder is a storage folder the user may move (`data: storage`).
+    pub storage: bool,
+    /// The databases it's a client for, and how its address lands on each (`opens:`).
+    pub opens: Vec<manifest::Opens>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +72,9 @@ pub struct PortField {
 pub struct Catalog {
     pub groups: Vec<Group>,
     pub runtimes: Vec<RuntimeInfo>,
+    /// The setup guide's stacks (`php`, `laravel`…) and what each installs, in the Services
+    /// page's order, from each manifest's `recommended:`.
+    pub recommended: std::collections::BTreeMap<String, Vec<&'static str>>,
 }
 
 /// Services by what they do, in the order the Services page shows them.
@@ -115,7 +124,15 @@ pub fn catalog() -> Catalog {
     if !other.is_empty() {
         groups.push(Group { id: "other", title: "Other", blurb: "More services.", items: other });
     }
-    Catalog { groups, runtimes: all.into_iter().map(info).collect() }
+    let mut recommended: std::collections::BTreeMap<String, Vec<&'static str>> = Default::default();
+    for id in groups.iter().flat_map(|g| g.items.iter().copied()) {
+        // Node.js isn't a runtime LampRabit downloads, but its file says which stacks want it.
+        let m = manifest::get(id).or_else(|| manifest::managed(id));
+        for stack in m.iter().flat_map(|m| &m.recommended) {
+            recommended.entry(stack.clone()).or_default().push(id);
+        }
+    }
+    Catalog { groups, runtimes: all.into_iter().map(info).collect(), recommended }
 }
 
 fn info(runtime: Runtime) -> RuntimeInfo {
@@ -139,6 +156,9 @@ fn info(runtime: Runtime) -> RuntimeInfo {
             open: m.open.clone(),
             keywords: m.keywords.iter().map(String::as_str).collect(),
             docs: m.docs.as_deref(),
+            tool: m.kind == manifest::Kind::Tool,
+            storage: m.data == manifest::DataMode::Storage,
+            opens: m.opens.clone(),
         };
     }
     // Every runtime has a manifest; this is only a safe default.
@@ -157,6 +177,9 @@ fn info(runtime: Runtime) -> RuntimeInfo {
         open: None,
         keywords: vec![],
         docs: None,
+        tool: false,
+        storage: false,
+        opens: vec![],
     }
 }
 
@@ -398,6 +421,27 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/screenshots/fixtures.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, serde_json::to_string_pretty(&out).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn stacks_and_web_tools_come_from_the_service_files() {
+        let c = catalog();
+        let laravel = &c.recommended["laravel"];
+        for id in ["apache", "php", "composer", "mariadb", "redis", "mailpit", "karotx", "node", "git"] {
+            assert!(laravel.contains(&id), "Laravel's stack lacks {id}: {laravel:?}");
+        }
+        let at = |id| laravel.iter().position(|x| *x == id).unwrap();
+        assert!(at("php") < at("composer"), "PHP installs before Composer");
+        assert_eq!(c.recommended["ai"], ["ollama", "n8n"]);
+        let info = |id: &str| c.runtimes.iter().find(|r| r.id == id).unwrap();
+        assert!(info("phpmyadmin").tool && !info("karotx").tool && !info("mariadb").tool);
+        assert!(info("rustfs").storage && info("minio").storage && !info("mariadb").storage);
+        // Every database a client opens has KarotX among its clients.
+        for client in c.runtimes.iter().filter(|r| !r.opens.is_empty()) {
+            for o in &client.opens {
+                assert!(info("karotx").opens.iter().any(|k| k.service == o.service), "{} opens {}, KarotX doesn't", client.id, o.service);
+            }
+        }
     }
 
     #[test]

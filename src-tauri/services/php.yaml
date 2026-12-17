@@ -37,3 +37,5 @@ binary:
   - { value: php.exe, on: [windows] }
   - { value: php-fpm }
 suggests: [composer]
+# The setup guide's stacks that install it.
+recommended: [php, laravel, wordpress]

@@ -428,17 +428,11 @@ pub fn tools(settings: &Settings, layout: &Layout) -> Vec<Site> {
             language_version: None,
         });
     };
-    if let Some(ver) = &v.adminer {
-        add("adminer", "adminer", Some(layout.bin("adminer", ver)), None);
-    }
-    if let Some(ver) = &v.phpmyadmin {
-        add("phpmyadmin", "phpmyadmin", Some(layout.bin("phpmyadmin", ver)), None);
-    }
-    if let Some(ver) = &v.phpredisadmin {
-        add("phpredisadmin", "phpredisadmin", Some(layout.bin("phpredisadmin", ver)), None);
-    }
-    if let Some(ver) = v.get("phppgadmin") {
-        add("phppgadmin", "phppgadmin", Some(layout.bin("phppgadmin", ver)), None);
+    // Web tools (`kind: tool`: phpMyAdmin, Adminer…), served from their install folder at <id>.test.
+    for m in crate::manifest::built_ins().iter().filter(|m| m.kind == crate::manifest::Kind::Tool) {
+        if let Some(ver) = v.get(&m.id) {
+            add(&m.id, &m.id, Some(layout.bin(&m.id, ver)), None);
+        }
     }
     // Services with a web interface (their manifest's `ui`), proxied to its port.
     for m in crate::manifest::built_ins().iter().chain(crate::manifest::extras()).filter(|m| v.get(&m.id).is_some()) {

@@ -29,3 +29,5 @@ binary: bin/mvn
 needs:
   - { runtime: java, min: "17", since: "4", why: Maven runs on the active Java }
   - { runtime: java, min: "8", until: "4", why: Maven runs on the active Java }
+# The setup guide's stacks that install it.
+recommended: [java]

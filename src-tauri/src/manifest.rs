@@ -85,6 +85,11 @@ const BUILT_IN: &[&str] = &[
     include_str!("../services/php.yaml"),
 ];
 
+/// Version managers and what they install (NVM and Node.js): described here like any
+/// service, but not runtimes of their own, since the manager keeps the versions in its
+/// own folders. node.rs reads them.
+const MANAGED: &[&str] = &[include_str!("../services/nvm.yaml"), include_str!("../services/node.yaml")];
+
 /// The groups of the Services page a manifest can name.
 pub const CATEGORIES: &[&str] = &["web", "languages", "packages", "databases", "search", "storage", "queues", "ai", "cache", "tools", "sharing"];
 
@@ -227,6 +232,47 @@ pub struct Manifest {
     /// the project's .env.
     #[serde(default)]
     pub binding: Option<Binding>,
+    /// The databases a client opens (phpMyAdmin: MariaDB and MySQL), with what its address
+    /// needs to land on each: the Services page offers it as their client, and opening it
+    /// starts one of them.
+    #[serde(default)]
+    pub opens: Vec<Opens>,
+    /// The setup guide's stacks it's part of (`php`, `laravel`, `python`…).
+    #[serde(default)]
+    pub recommended: Vec<String>,
+    /// What moving the LampRabit folder does to an install of it (`moving:`).
+    #[serde(default)]
+    pub moving: Option<Moving>,
+}
+
+/// An install that records its own location: moving the LampRabit folder breaks it, or a
+/// new location it can't live in (conda's Miniforge refuses a path with spaces).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moving {
+    /// Said before a move while it's installed: what breaks and what to do after.
+    #[serde(default)]
+    pub warn: Option<String>,
+    /// Why it can't be installed under a path with spaces; while it's installed, a move to
+    /// such a path is refused with this.
+    #[serde(default)]
+    pub no_spaces: Option<String>,
+}
+
+/// A database a client opens (`opens:`).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Opens {
+    /// The database service's id.
+    pub service: String,
+    /// Added to the client's address to land on that server: `{port}` is the server's
+    /// port, `{index}` its place among the installed ones this client opens (the default
+    /// database first, as phpMyAdmin numbers its servers).
+    #[serde(default)]
+    pub path: String,
+    /// Added after `path` to open one database (`{db}`); clients without it land on the server.
+    #[serde(default)]
+    pub database: Option<String>,
 }
 
 /// How a project connects to a service (`binding:`).
@@ -308,6 +354,10 @@ pub enum Kind {
     Tool,
     /// Programs run from the terminal (Bun, uv): only `commands`.
     Cli,
+    /// A version manager other manifests install through (NVM for Node.js): where it is
+    /// (`external`), how to get it (`source`, `install`) and how to run it (`commands`).
+    /// Built-in only; not listed on its own.
+    Manager,
 }
 
 /// A command on LampRabit's PATH: `bunx` is `bun x`.
@@ -323,6 +373,10 @@ pub struct CommandDef {
     pub args: Vec<Arg>,
     #[serde(default)]
     pub env: Ordered<Text>,
+    /// Inside a project whose version file (.python-version, .java-version…) asks for
+    /// another installed version, that version runs.
+    #[serde(default)]
+    pub projects: bool,
 }
 
 fn one() -> u32 {
@@ -620,7 +674,7 @@ pub struct CondArgs {
 }
 
 impl Arg {
-    fn picked(&self) -> Vec<&str> {
+    pub(crate) fn picked(&self) -> Vec<&str> {
         match self {
             Arg::Plain(s) => vec![s],
             Arg::Cond(c) if matches(&c.on) => c.value.iter().chain(&c.values).map(String::as_str).collect(),
@@ -744,6 +798,9 @@ pub struct Source {
     /// A web page or folder listing whose links are the downloads (Apache Lounge, nginx.org).
     #[serde(default)]
     pub page: Option<crate::sources::PageSource>,
+    /// Versions installed by a version manager's own commands (Node.js through NVM).
+    #[serde(default)]
+    pub manager: Option<Box<ManagerSource>>,
     /// The download's archive type when no `assets` entry gives it; else from its address.
     #[serde(default)]
     pub archive: Option<Archive>,
@@ -787,6 +844,54 @@ pub struct Source {
     /// A note shown next to the versions ("Large download", "PostgreSQL {major}").
     #[serde(default)]
     pub label: Option<String>,
+}
+
+/// Versions a version manager installs with its own commands. The manager is a
+/// `kind: manager` manifest saying how to get, find and run it; this says which versions to
+/// offer and which of its commands do what (`{{version}}` is the version).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManagerSource {
+    /// The manager's manifest id.
+    pub with: String,
+    /// Where the versions offered are listed.
+    pub list: ManagedList,
+    pub install: Vec<Arg>,
+    pub uninstall: Vec<Arg>,
+    /// Makes a version the default.
+    #[serde(rename = "use")]
+    pub use_: Vec<Arg>,
+    /// Lists the installed versions, the current one marked.
+    pub installed: Vec<Arg>,
+    /// Prints the current version.
+    pub current: Vec<Arg>,
+    /// Prints the manager's own version.
+    pub version: Vec<Arg>,
+}
+
+/// A JSON list of releases, newest first (nodejs.org/dist/index.json).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManagedList {
+    pub url: String,
+    /// The field holding each release's version (a leading `v` is dropped).
+    pub version: String,
+    /// A field that labels a release when it's text (Node's `lts`: its codename).
+    #[serde(default)]
+    pub label: Option<String>,
+    /// The oldest major version offered.
+    #[serde(default)]
+    pub min: Option<u64>,
+    /// How many major versions, the newest release of each.
+    #[serde(default)]
+    pub keep: Option<usize>,
+}
+
+impl ManagerSource {
+    /// One of its commands' arguments for this platform, with the version filled in.
+    pub fn args(list: &[Arg], version: &str) -> Vec<String> {
+        list.iter().flat_map(|a| a.picked()).map(|a| a.replace("{{version}}", version)).collect()
+    }
 }
 
 /// Which versions a GitHub source offers.
@@ -1254,6 +1359,13 @@ fn add_bundled() {
 /// index stays valid: an update replaces its entry, a removal hides it.
 static EXTRAS: RwLock<Vec<(&'static Manifest, bool)>> = RwLock::new(Vec::new());
 
+static MANAGED_ALL: OnceLock<Vec<Manifest>> = OnceLock::new();
+
+/// A version manager or what it installs (`nvm`, `node`), from `MANAGED`.
+pub fn managed(id: &str) -> Option<&'static Manifest> {
+    MANAGED_ALL.get_or_init(|| MANAGED.iter().map(|text| parse(text, true).unwrap_or_else(|e| panic!("built-in service manifest: {e}"))).collect()).iter().find(|m| m.id == id)
+}
+
 pub fn get(id: &str) -> Option<&'static Manifest> {
     built_ins().iter().find(|m| m.id == id).or_else(|| extras().into_iter().find(|m| m.id == id))
 }
@@ -1420,6 +1532,9 @@ impl Manifest {
             if self.kind == Kind::Tool {
                 return Err("kind: tool is only for LampRabit's own web tools; use kind: cli for programs run from the terminal".into());
             }
+            if self.kind == Kind::Manager {
+                return Err("kind: manager is only for LampRabit's own version managers".into());
+            }
         }
         let service = self.kind == Kind::Service;
         if !service {
@@ -1436,12 +1551,26 @@ impl Manifest {
                 ("init", self.init.is_some()),
                 ("after_start", !self.after_start.is_empty()),
                 ("once", !self.once.is_empty()),
-                ("external", self.external.is_some()),
+                // A version manager is found where its own installer put it.
+                ("external", self.external.is_some() && self.kind != Kind::Manager),
                 ("connects", self.connects.is_some()),
             ];
             if let Some((field, _)) = running.iter().find(|(_, set)| *set) {
-                return Err(format!("{field} is for services; a {} doesn't run", if self.kind == Kind::Cli { "kind: cli" } else { "kind: tool" }));
+                let kind = match self.kind {
+                    Kind::Cli => "kind: cli",
+                    Kind::Manager => "kind: manager",
+                    _ => "kind: tool",
+                };
+                return Err(format!("{field} is for services; a {kind} doesn't run"));
             }
+        }
+        for o in &self.opens {
+            if o.service.is_empty() || !o.service.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+                return Err(format!("opens: \"{}\" isn't a service id", o.service));
+            }
+        }
+        if let Some(r) = self.recommended.iter().find(|r| r.is_empty() || !r.chars().all(|c| c.is_ascii_lowercase())) {
+            return Err(format!("recommended: \"{r}\" must be a stack's id (lowercase letters: php, laravel…)"));
         }
         if let Some(b) = &self.binding {
             if !service {
@@ -1498,8 +1627,8 @@ impl Manifest {
                 return Err("binding.creates: rabbitmq_vhost needs a port named management".into());
             }
         }
-        if self.kind != Kind::Cli && !self.commands.is_empty() {
-            return Err("commands are for kind: cli".into());
+        if self.kind == Kind::Tool && !self.commands.is_empty() {
+            return Err("commands are for programs: a kind: tool is a web page".into());
         }
         let mut seen: Vec<&str> = Vec::new();
         for c in &self.commands {
@@ -1510,8 +1639,10 @@ impl Manifest {
                 return Err(format!("commands: \"{}\" is listed twice", c.name));
             }
             seen.push(&c.name);
+            // LampRabit's own may also run a copy installed elsewhere ({{external}}) or a
+            // shell (nvm-sh is a shell function).
             for program in c.program.all() {
-                if !program.starts_with("{{home}}") {
+                if !program.starts_with("{{home}}") && !builtin {
                     return Err(format!("commands: \"{}\" must run a program inside the install ({{{{home}}}}/…)", c.name));
                 }
             }
@@ -1666,7 +1797,7 @@ impl Manifest {
             .map(|c| c.program.as_str());
         let upgrade = self.guard.iter().filter_map(|g| g.upgrade.first().and_then(|a| a.all().first().copied()));
         for program in commands.chain(upgrade) {
-            if !["{{home}}", "{{needs."].iter().any(|p| program.starts_with(p)) {
+            if !builtin && !["{{home}}", "{{needs."].iter().any(|p| program.starts_with(p)) {
                 return Err(format!("set-up command \"{program}\" must be a program inside the install ({{{{home}}}}/…) or a needed runtime's"));
             }
         }
@@ -1679,6 +1810,27 @@ impl Manifest {
                 && !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
                     return Err(format!("stop.if_installed \"{id}\" isn't a runtime id"));
                 }
+        }
+
+        // Install downloads: checked, from https, into the install.
+        for f in self.install.iter().flat_map(|i| &i.fetch) {
+            if !f.url.starts_with("https://") {
+                return Err(format!("install.fetch: \"{}\" must be an https:// address", f.url));
+            }
+            let hex = f.sha256.len() == 64 && f.sha256.chars().all(|c| c.is_ascii_hexdigit());
+            if !(hex || (builtin && f.sha256 == "none")) {
+                return Err("install.fetch needs its sha256 (none is only for LampRabit's own services)".into());
+            }
+            if !f.to.starts_with("{{home}}") || f.root.is_empty() {
+                return Err("install.fetch needs a root file and a destination inside the install ({{home}}/…)".into());
+            }
+            inside(&f.to).map_err(|e| format!("install.fetch: {e}"))?;
+        }
+        for w in self.install.iter().flat_map(|i| &i.write) {
+            if !w.path.starts_with("{{home}}") {
+                return Err(format!("install.write: \"{}\" must be inside the install ({{{{home}}}}/…)", w.path));
+            }
+            inside(&w.path).map_err(|e| format!("install.write: {e}"))?;
         }
 
         // Files stay inside the service's own folders.
@@ -1749,10 +1901,16 @@ impl Manifest {
         if self.binding.is_some() {
             allowed.push("project".into());
         }
+        // The copy installed outside LampRabit (`external`).
+        if self.external.is_some() {
+            allowed.push("external".into());
+        }
         for text in self.texts() {
             for name in placeholders(text)? {
                 let engine_only = name == "server.admin" && self.engine.is_some();
-                if !allowed.contains(&name) && !engine_only && !(builtin && name.starts_with("env.")) && !name.strip_prefix("ports.").is_some_and(|k| k.contains('.')) {
+                // A value from a JSON file in the install: {{json:composer.json:require.predis/predis}}.
+                let json = name.strip_prefix("json:").is_some_and(|r| r.split_once(':').is_some_and(|(f, k)| !f.is_empty() && !k.is_empty() && !f.contains("..")));
+                if !allowed.contains(&name) && !engine_only && !json && !(builtin && name.starts_with("env.")) && !name.strip_prefix("ports.").is_some_and(|k| k.contains('.')) {
                     return Err(format!("unknown placeholder {{{{{name}}}}}"));
                 }
             }
@@ -1857,6 +2015,8 @@ impl Manifest {
             out.extend(i.clean.iter().chain(&i.remove).map(String::as_str));
             out.extend(i.expect.iter().flat_map(Arg::all));
             out.extend(i.run.iter().flat_map(command));
+            out.extend(i.fetch.iter().flat_map(|f| [f.url.as_str(), f.to.as_str()]));
+            out.extend(i.write.iter().flat_map(|w| [w.path.as_str(), w.content.as_str()]));
         }
         for o in &self.once {
             out.push(&o.marker);
@@ -1982,6 +2142,12 @@ impl Manifest {
         }
     }
 
+    /// The copy installed outside LampRabit (`external.paths`, the first that exists).
+    pub fn external_path(&self, settings: &Settings, layout: &Layout) -> Option<PathBuf> {
+        let x = self.external.as_ref()?;
+        Ctx::any(self, settings, layout).args(&x.paths).ok()?.into_iter().map(PathBuf::from).find(|p| p.exists())
+    }
+
     /// Every port it listens on, the main one first.
     pub fn port_numbers(&self, settings: &Settings) -> Vec<u16> {
         self.ports.iter().filter_map(|(n, _)| self.port(settings, n)).collect()
@@ -1989,6 +2155,22 @@ impl Manifest {
 }
 
 fn check_source(src: &Source, builtin: bool) -> std::result::Result<(), String> {
+    if let Some(m) = &src.manager {
+        if !builtin {
+            return Err("source.manager is only for LampRabit's own manifests".into());
+        }
+        let others = [src.lamprabit, src.github.is_some(), src.npm.is_some(), src.json.is_some(), src.page.is_some()];
+        if others.contains(&true) {
+            return Err("source.manager installs through the manager: no github, npm, json or page with it".into());
+        }
+        if !m.list.url.starts_with("https://") || m.list.version.is_empty() {
+            return Err("source.manager.list needs an https:// url and a version field".into());
+        }
+        if [&m.install, &m.uninstall, &m.use_].iter().any(|a| !a.iter().any(|x| x.all().iter().any(|t| t.contains("{{version}}")))) {
+            return Err("source.manager: install, uninstall and use need {{version}}".into());
+        }
+        return Ok(());
+    }
     let kinds = [src.lamprabit, src.github.is_some(), src.npm.is_some(), src.json.is_some(), src.page.is_some()];
     if kinds.iter().filter(|k| **k).count() != 1 {
         return Err("each source needs exactly one of github, npm, json or page (lamprabit is LampRabit's own)".into());
@@ -2064,6 +2246,12 @@ fn inside(path: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
+/// The first version number in a text: "^2.4.1", "v2.4.1" and "2.4.1-beta" give 2.4.1.
+fn version_in(text: &str) -> String {
+    let start = text.find(|c: char| c.is_ascii_digit()).unwrap_or(text.len());
+    text[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().trim_end_matches('.').to_string()
+}
+
 /// The `{{ name }}` placeholders in a text (with filters like `|slash` taken off).
 fn placeholders(text: &str) -> std::result::Result<Vec<String>, String> {
     let mut out = Vec::new();
@@ -2074,8 +2262,8 @@ fn placeholders(text: &str) -> std::result::Result<Vec<String>, String> {
         let inner = after[..end].trim();
         let (name, filter) = inner.split_once('|').map(|(n, f)| (n.trim(), Some(f.trim()))).unwrap_or((inner, None));
         if let Some(f) = filter
-            && f != "slash" && f != "backslash" {
-                return Err(format!("unknown filter |{f} (only |slash and |backslash)"));
+            && f != "slash" && f != "backslash" && f != "version" {
+                return Err(format!("unknown filter |{f} (only |slash, |backslash and |version)"));
             }
         out.push(name.to_string());
         rest = &after[end + 2..];
@@ -2196,8 +2384,19 @@ impl<'a> Ctx<'a> {
                 if let Some(key) = name.strip_prefix("ports.") {
                     return Ok(self.settings.ports.service(key).to_string());
                 }
+                // Also what an installer just wrote to the registry (NVM_HOME), which this
+                // process doesn't see yet.
                 if let Some(var) = name.strip_prefix("env.") {
-                    return Ok(std::env::var(var).unwrap_or_default());
+                    return Ok(crate::node::env_var(var).unwrap_or_default());
+                }
+                if name == "external" {
+                    return self.manifest.external_path(self.settings, self.layout).map(|p| p.to_string_lossy().into_owned()).ok_or_else(|| Error::msg(format!("{} isn't installed outside LampRabit", self.manifest.name)));
+                }
+                if let Some((file, key)) = name.strip_prefix("json:").and_then(|r| r.split_once(':')) {
+                    let path = self.home().join(file);
+                    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| Error::msg(format!("{}: {e}", path.display())))?).map_err(|e| Error::msg(format!("{}: {e}", path.display())))?;
+                    let value = key.split('.').try_fold(&doc, |v, part| v.get(part)).and_then(|v| v.as_str()).ok_or_else(|| Error::msg(format!("{} has no {key}", path.display())))?;
+                    return Ok(value.to_string());
                 }
                 if let Some(var) = name.strip_prefix("var.") {
                     let cases = self.manifest.vars.get(var).ok_or_else(|| Error::msg(format!("{}: no var named {var}", self.manifest.id)))?;
@@ -2249,6 +2448,8 @@ impl<'a> Ctx<'a> {
             out.push_str(&match filter {
                 Some("slash") => value.replace('\\', "/"),
                 Some("backslash") => value.replace('/', "\\"),
+                // The version in a constraint or tag: "^2.4.1", "v2.4.1" → 2.4.1.
+                Some("version") => version_in(&value),
                 _ => value,
             });
             rest = &after[end + 2..];
@@ -2622,6 +2823,40 @@ mod tests {
     }
 
     #[test]
+    fn managed_manifests_are_valid() {
+        let nvm = managed("nvm").expect("nvm.yaml");
+        assert_eq!(nvm.kind, Kind::Manager);
+        assert!(nvm.external.is_some() && !nvm.commands.is_empty());
+        let node = managed("node").expect("node.yaml");
+        let src = node.source.here().and_then(|s| s.manager.as_ref()).expect("node installs through a manager");
+        assert_eq!(src.with, "nvm");
+        assert_eq!(ManagerSource::args(&src.install, "24.1.0").last().map(String::as_str), Some("24.1.0"));
+        // Neither is a runtime: get() and the built-in list don't know them.
+        assert!(get("nvm").is_none() && get("node").is_none());
+    }
+
+    #[test]
+    fn version_filter() {
+        assert_eq!(version_in("v2.4.1"), "2.4.1");
+        assert_eq!(version_in("^2.4"), "2.4");
+        assert_eq!(version_in("2.4.1-beta"), "2.4.1");
+    }
+
+    #[test]
+    fn predis_comes_at_the_version_phpredisadmin_asks_for() {
+        let root = std::env::temp_dir().join(format!("lamprabit-predis-{}", std::process::id()));
+        let layout = Layout::new(&root);
+        let home = layout.bin("phpredisadmin", "1.29.0");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("composer.json"), r#"{ "require": { "ext-json": "*", "predis/predis": "v2.4.1" } }"#).unwrap();
+        let m = get("phpredisadmin").unwrap();
+        let fetch = &m.install.as_ref().unwrap().fetch[0];
+        let url = Ctx::at(m, &Settings::default(), &layout, "1.29.0").render(&fetch.url).unwrap();
+        assert_eq!(url, "https://github.com/predis/predis/archive/refs/tags/v2.4.1.zip");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_manifest_for_a_newer_lamprabit_is_refused() {
         let e = with("requires: { lamprabit: \"99.0.0\" }\n").unwrap_err();
         assert!(e.contains("needs LampRabit 99.0.0"), "{e}");
@@ -2761,8 +2996,9 @@ connection:
         assert!(parse(&outside, false).unwrap_err().to_string().contains("inside the install"));
         let odd = SMALL.split("ports:").next().unwrap().to_string() + "kind: cli\ncommands:\n  - { name: \"-rf\", program: \"{{home}}/echo\" }\n";
         assert!(parse(&odd, false).unwrap_err().to_string().contains("command name"));
-        // Services can't have commands, and only LampRabit's own manifests are web tools.
-        assert!(with("commands:\n  - { name: echo, program: \"{{home}}/echo\" }\n").unwrap_err().contains("commands are for kind: cli"));
+        // Services may put commands on the PATH too (Ollama's `ollama`); web tools can't, and
+        // only LampRabit's own manifests are web tools.
+        assert!(with("commands:\n  - { name: echo, program: \"{{home}}/echo\" }\n").is_ok());
         let tool = SMALL.split("ports:").next().unwrap().to_string() + "kind: tool\n";
         assert!(parse(&tool, false).unwrap_err().to_string().contains("only for LampRabit's own web tools"));
         assert!(parse(&tool, true).is_ok());

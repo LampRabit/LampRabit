@@ -150,17 +150,6 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
             shim(&dir, "clickhouse-client", &[Case { folder: None, target, args, env: Vec::new() }])?;
         }
     }
-    // ollama's CLI, talking to LampRabit's Ollama port: LampRabit's own, else the one
-    // installed on the computer.
-    let ollama = match settings.versions.get("ollama") {
-        Some(v) => Some(layout.bin("ollama", v).join(crate::runtimes::Runtime::Ollama.marker())),
-        None => crate::services::external_program(crate::services::ServiceKind::Ollama, settings, layout),
-    };
-    if let Some(target) = ollama
-        && target.exists() {
-            let env = vec![("OLLAMA_HOST".to_string(), format!("127.0.0.1:{}", settings.ports.service("ollama.api")))];
-            shim(&dir, "ollama", &[Case { folder: None, target, args: Vec::new(), env }])?;
-        }
     // Go's tools (Go finds its own root from where it runs); each project gets the
     // installed Go its go.mod asks for.
     for name in ["go", "gofmt"] {
@@ -182,16 +171,6 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
             }
         }
     }
-    // Python and its pip; each project gets the Python its .python-version asks for.
-    for (name, args) in [("python", &[][..]), ("python3", &[][..]), ("pip", &["-m", "pip"][..])] {
-        let cases = language_cases(settings, layout, "python", |v, folder| {
-            let target = layout.bin("python", v).join(crate::runtimes::Runtime::Python.marker());
-            target.exists().then(|| Case { folder, target, args: args.iter().map(|a| a.to_string()).collect(), env: Vec::new() })
-        });
-        if cases.iter().any(|c| c.folder.is_none()) {
-            shim(&dir, name, &cases)?;
-        }
-    }
     // PostgreSQL's clients, pointed at LampRabit's server as its superuser.
     if let Some(home) = settings.versions.get("postgres").map(|v| layout.bin("postgres", v)) {
         let env = vec![
@@ -206,18 +185,33 @@ pub fn write(settings: &Settings, layout: &Layout) -> Result<PathBuf> {
             }
         }
     }
-    // Command-line tools (Bun, Deno, uv, and any added from a file): their manifest's
-    // `commands`, for the active version.
-    for m in crate::manifest::built_ins().iter().chain(crate::manifest::extras()).filter(|m| m.kind == crate::manifest::Kind::Cli) {
-        let Ok(ctx) = crate::manifest::Ctx::new(m, settings, layout) else { continue };
+    // Every manifest's `commands` (Bun, Deno, uv, Python, Ollama, and any added from a
+    // file): the active version's, or a copy installed elsewhere when LampRabit has none
+    // (`{{external}}`). With `projects: true`, each project gets the installed version its
+    // version file (.python-version…) asks for.
+    for m in crate::manifest::built_ins().iter().chain(crate::manifest::extras()).filter(|m| m.kind != crate::manifest::Kind::Tool) {
+        let installed = settings.versions.get(&m.id).is_some();
+        if m.commands.is_empty() || (!installed && m.external_path(settings, layout).is_none()) {
+            continue;
+        }
         for c in &m.commands {
-            let (Ok(Some(target)), Ok(args)) = (ctx.text(&c.program), ctx.args(&c.args)) else { continue };
-            let target = PathBuf::from(target);
-            if !target.exists() {
-                continue;
+            let case = |ctx: &crate::manifest::Ctx, folder: Option<PathBuf>| -> Option<Case> {
+                let target = PathBuf::from(ctx.text(&c.program).ok().flatten()?);
+                if !target.exists() {
+                    return None;
+                }
+                let args = ctx.args(&c.args).ok()?;
+                let env = c.env.iter().filter_map(|(k, v)| ctx.text(v).ok().flatten().map(|v| (k.clone(), v))).collect();
+                Some(Case { folder, target, args, env })
+            };
+            let cases = if c.projects && installed {
+                language_cases(settings, layout, &m.id, |v, folder| case(&crate::manifest::Ctx::at(m, settings, layout, v), folder))
+            } else {
+                case(&crate::manifest::Ctx::any(m, settings, layout), None).into_iter().collect()
+            };
+            if cases.iter().any(|c| c.folder.is_none()) {
+                shim(&dir, &c.name, &cases)?;
             }
-            let env = c.env.iter().filter_map(|(k, v)| ctx.text(v).ok().flatten().map(|v| (k.clone(), v))).collect();
-            shim(&dir, &c.name, &[Case { folder: None, target, args, env }])?;
         }
     }
     // conda and mamba from Miniforge. `conda activate` needs conda's own shell setup, which
